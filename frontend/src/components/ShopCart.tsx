@@ -52,7 +52,21 @@ export default function ShopCart({
 
   const wallet = useQuery({ queryKey: ["wallet"], queryFn: () => api.get<{ balance: number }>("/wallet/"), enabled: !!user && open && !featured });
   const count = lines.reduce((s, l) => s + l.qty, 0);
-  const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const cartTotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  // کد تخفیف (فقط فروشگاه ویژه): پیش‌نمایش از سرور؛ اگر سبد عوض شود دوباره باید اعمال شود
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; discount: number; at: number } | null>(null);
+  const couponDiscount = coupon && coupon.at === cartTotal ? coupon.discount : 0;
+  const total = cartTotal - couponDiscount;
+  const cartBody = () => ({
+    items: lines.filter((l) => l.kind === "product").map((l) => ({ product: l.id, quantity: l.qty })),
+    bundles: lines.filter((l) => l.kind === "bundle").map((l) => ({ bundle: l.id, quantity: l.qty })),
+  });
+  const check = useMutation({
+    mutationFn: () => api.post<{ code: string; discount: number }>(`/public/stores/${storeId}/coupon-check/`, { code: couponInput, ...cartBody() }),
+    onSuccess: (r) => { setCoupon({ code: r.code, discount: r.discount, at: cartTotal }); toast(`کد ${r.code} اعمال شد`); },
+    onError: (e: Error) => { setCoupon(null); toast(e.message, "danger"); },
+  });
   const saving = listTotal && listTotal > total ? listTotal - total : 0;
   const balance = wallet.data?.balance ?? 0;
 
@@ -61,8 +75,8 @@ export default function ShopCart({
       api.post<OrderT>(`/public/stores/${storeId}/order/`, {
         ...f,
         address_id: f.delivery === "delivery" ? addressId : undefined,
-        items: lines.filter((l) => l.kind === "product").map((l) => ({ product: l.id, quantity: l.qty })),
-        bundles: lines.filter((l) => l.kind === "bundle").map((l) => ({ bundle: l.id, quantity: l.qty })),
+        ...cartBody(),
+        coupon: couponDiscount ? coupon?.code : undefined,
       }),
     onSuccess: (r) => {
       clear();
@@ -157,11 +171,24 @@ export default function ShopCart({
               <b className="tabular">{toman(saving)}</b>
             </div>
           )}
+          {couponDiscount > 0 && (
+            <div className="flex items-center justify-between text-ok">
+              <span>کد تخفیف {coupon?.code}</span>
+              <b className="tabular">−{toman(couponDiscount)}</b>
+            </div>
+          )}
           <div className="flex items-center justify-between">
-            <span>مبلغ قابل پرداخت</span>
+            <span>مبلغ قابل پرداخت{featured && " (پیش از مالیات و ارسال)"}</span>
             <b className="tabular text-base">{toman(total)}</b>
           </div>
         </div>
+
+        {user && featured && (
+          <div className="mt-3 flex gap-2">
+            <Input value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase())} placeholder="کد تخفیف دارید؟" dir="ltr" className="text-left font-mono" />
+            <Button variant="secondary" loading={check.isPending} disabled={!couponInput.trim()} onClick={() => check.mutate()}>اعمال</Button>
+          </div>
+        )}
 
         {user && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">

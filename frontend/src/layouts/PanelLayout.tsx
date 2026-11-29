@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity, AlertTriangle, History, MessageSquareText, SlidersHorizontal, BadgePercent, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, DatabaseBackup, FileSpreadsheet, GalleryHorizontal, Globe2, Home, Landmark, LogOut, Map, Menu, MessageSquareWarning,
-  Bike, Calculator, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Truck, Users, X,
+  Bike, Calculator, LineChart, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Ticket, Truck, Users, UserRound, X,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -42,6 +42,10 @@ export const NAV: Item[] = [
   { to: "/panel/erp", label: "داشبورد مالی و انبار", short: "مالی", icon: Calculator, roles: ["store"], featured: true, end: true, mobile: true },
   { to: "/panel/erp/inventory", label: "موجودی انبار", short: "انبار", icon: Boxes, roles: ["store"], featured: true },
   { to: "/panel/erp/purchases", label: "خرید و تامین‌کنندگان", icon: Truck, roles: ["store"], featured: true },
+  { to: "/panel/erp/stocktake", label: "پیشنهاد خرید و انبارگردانی", icon: ClipboardCheck, roles: ["store"], featured: true },
+  { to: "/panel/erp/customers", label: "مشتریان", short: "مشتریان", icon: UserRound, roles: ["store"], featured: true },
+  { to: "/panel/erp/coupons", label: "کد تخفیف", icon: Ticket, roles: ["store"], featured: true },
+  { to: "/panel/erp/insights", label: "تحلیل و گزارش‌های مدیریتی", icon: LineChart, roles: ["store"], featured: true },
   { to: "/panel/erp/expenses", label: "هزینه‌ها", icon: ClipboardList, roles: ["store"], featured: true },
   { to: "/panel/erp/reports", label: "گزارش سود و فروش", icon: BarChart3, roles: ["store"], featured: true },
   { to: "/panel/erp/invoices", label: "فاکتورهای فروش", icon: FileSpreadsheet, roles: ["store"], featured: true },

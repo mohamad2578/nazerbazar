@@ -178,3 +178,50 @@ class CourierSettlement(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+
+
+class Coupon(TimeStamped):
+    """کد تخفیف فروشگاه ویژه: درصدی یا مبلغ ثابت، با حداقل خرید، سقف تخفیف، بازه اعتبار و سقف استفاده.
+
+    تخفیف روی «مبلغ کالاها پس از تخفیف بسته‌ها» اعمال می‌شود (پیش از مالیات و هزینه ارسال).
+    تعداد استفاده از روی سفارش‌های غیرلغوشده شمرده می‌شود (لغو سفارش، کد را آزاد می‌کند).
+    """
+
+    class Kind(models.TextChoices):
+        PERCENT = "percent", "درصدی"
+        FIXED = "fixed", "مبلغ ثابت"
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="coupons")
+    code = models.CharField("کد", max_length=20)
+    title = models.CharField("عنوان داخلی", max_length=100, blank=True)
+    kind = models.CharField("نوع", max_length=8, choices=Kind.choices, default=Kind.PERCENT)
+    value = models.PositiveBigIntegerField("مقدار (درصد یا ریال)")
+    max_discount = models.PositiveBigIntegerField("سقف تخفیف (ریال)", null=True, blank=True)
+    min_order = models.PositiveBigIntegerField("حداقل مبلغ خرید (ریال)", default=0)
+    starts_on = models.DateField("شروع اعتبار", null=True, blank=True)
+    ends_on = models.DateField("پایان اعتبار", null=True, blank=True)
+    usage_limit = models.PositiveIntegerField("سقف کل استفاده", null=True, blank=True)
+    per_user_limit = models.PositiveSmallIntegerField("سقف استفاده هر مشتری", default=1)
+    first_order_only = models.BooleanField("فقط خرید اول مشتری", default=False)
+    is_active = models.BooleanField("فعال", default=True)
+
+    class Meta:
+        verbose_name = "کد تخفیف"
+        verbose_name_plural = "کدهای تخفیف"
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["store", "code"], name="uniq_coupon_code_per_store")]
+
+    def __str__(self):
+        return f"{self.code} ({self.store_id})"
+
+
+class CustomerNote(TimeStamped):
+    """یادداشت و برچسب فروشگاه درباره‌ی یک مشتری (مثلا «عمده‌خر»، «تماس گرفته شود»)."""
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="customer_notes")
+    customer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    note = models.CharField("یادداشت", max_length=500, blank=True)
+    tags = models.CharField("برچسب‌ها (با ویرگول)", max_length=200, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["store", "customer"], name="uniq_customer_note")]

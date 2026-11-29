@@ -70,6 +70,11 @@ cd frontend && npx tsc -b && npm run build               # تایپ‌چک + س�
 | `inventory.py` | **تنها راه تغییر موجودی**: `record`، `adjust`، `create_purchase` (میانگین موزون با حمل و تخفیف)، شماره فاکتور |
 | `erp_reports.py` | گزارش سود و زیان، موجودی، بدهی تامین‌کنندگان، حساب پیک، داشبورد |
 | `erp_api.py` | API انبار و حسابداری (فقط مالک فروشگاه ویژه: `featured_store()`)، خروجی CSV |
+| `erp.py` (ادامه) | `Coupon` (کد تخفیف) و `CustomerNote` (یادداشت/برچسب مشتری)؛ فیلدهای `coupon/coupon_code/coupon_discount` روی `Order` |
+| `coupons.py` | منطق کد تخفیف: `apply()` (اعتبارسنجی + محاسبه؛ در `place_order` با قفل ردیف)، `cart_goods()` برای پیش‌نمایش. تخفیف روی کالاهای پس از تخفیف بسته، **پیش از مالیات و ارسال**؛ شمارش استفاده از سفارش‌های غیرلغو (لغو، کد را آزاد می‌کند) |
+| `erp_crm.py` | مشتریان: بخش‌بندی vip/loyal/new/active/at_risk/lost (تعریف در docstring)، جزئیات، فهرست بازگشت |
+| `erp_analytics.py` | تحلیل‌ها: مقایسه دوره، ساعت/روز، دسته، لغو، ABC، کالای راکد، پیشنهاد خرید، مالیات، سررسید بدهی (FIFO)، عملکرد پیک، انبارگردانی |
+| `erp_insights_api.py` | API همه‌ی موارد بالا + CRUD کد تخفیف + `coupon_check` (پیش‌نمایش مشتری). مسیرها: `erp/customers/…`، `erp/coupons/`، `erp/insights/…`، `erp/reorder/`، `erp/stocktake/` |
 
 ### جریان سفارش
 

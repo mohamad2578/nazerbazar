@@ -81,7 +81,7 @@ export default function MyOrders() {
             <div className="mt-3 space-y-1 text-sm">
               {o.savings > 0 && (
                 <div className="flex justify-between text-ok">
-                  <span>میزان تخفیف شما{o.discount > 0 && " (شامل تخفیف بسته)"}</span>
+                  <span>میزان تخفیف شما{o.discount > 0 && " (شامل تخفیف بسته)"}{o.coupon_discount > 0 && ` (شامل کد ${o.coupon_code})`}</span>
                   <b className="tabular">{toman(o.savings)}</b>
                 </div>
               )}

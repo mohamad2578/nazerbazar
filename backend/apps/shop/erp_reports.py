@@ -2,7 +2,7 @@
 
 تعریف‌ها:
   • فروش = سفارش‌های «تحویل‌شده» در بازه (بر اساس زمان تحویل)
-  • درآمد کالا = مجموع (قیمت × تعداد) اقلام منهای تخفیف بسته‌ها (بدون مالیات و هزینه ارسال)
+  • درآمد کالا = مجموع (قیمت × تعداد) اقلام منهای تخفیف بسته‌ها و کد تخفیف (بدون مالیات و هزینه ارسال)
   • بهای تمام‌شده (COGS) = مجموع (قیمت تمام‌شده در لحظه فروش × تعداد)
   • سود ناخالص = درآمد کالا − بهای تمام‌شده
   • سود خالص = سود ناخالص + درآمد ارسال − کارمزد پیک − هزینه‌ها
@@ -57,7 +57,8 @@ def sales_report(store, start: date, end: date) -> dict:
     items = OrderItem.objects.filter(order__in=orders)
     gross = _sum(items, LINE)
     discount = _sum(orders, "discount")
-    revenue = gross - discount
+    coupon_discount = _sum(orders, "coupon_discount")
+    revenue = gross - discount - coupon_discount
     cogs = _sum(items, COST)
     delivery_income = _sum(orders, "delivery_fee")
     courier_cost = _sum(orders, "courier_fee")
@@ -70,7 +71,7 @@ def sales_report(store, start: date, end: date) -> dict:
 
     daily = {}
     for row in orders.annotate(d=TruncDate("delivered_at")).values("d").annotate(
-        orders=Count("pk"), total=Sum("total"), tax=Sum("tax"), fee=Sum("delivery_fee"), disc=Sum("discount"),
+        orders=Count("pk"), total=Sum("total"), tax=Sum("tax"), fee=Sum("delivery_fee"), disc=Sum("discount"), cdisc=Sum("coupon_discount"),
     ):
         daily[row["d"]] = row
     per_day = {
@@ -81,7 +82,7 @@ def sales_report(store, start: date, end: date) -> dict:
     while d <= end:
         r = daily.get(d)
         pd = per_day.get(d)
-        rev = ((pd["g"] if pd else 0) - r["disc"]) if r else 0
+        rev = ((pd["g"] if pd else 0) - r["disc"] - r["cdisc"]) if r else 0
         cg = (pd["c"] if pd else 0) if r else 0
         series.append({"date": d.isoformat(), "orders": r["orders"] if r else 0, "revenue": rev, "cogs": cg, "profit": rev - cg})
         d += timedelta(days=1)
@@ -96,7 +97,7 @@ def sales_report(store, start: date, end: date) -> dict:
     return {
         "from": start.isoformat(), "to": end.isoformat(),
         "totals": {
-            "orders": n, "gross": gross, "discount": discount, "revenue": revenue, "cogs": cogs, "gross_profit": gross_profit,
+            "orders": n, "gross": gross, "discount": discount, "coupon_discount": coupon_discount, "revenue": revenue, "cogs": cogs, "gross_profit": gross_profit,
             "margin": round(gross_profit / revenue * 100, 1) if revenue else 0, "delivery_income": delivery_income,
             "courier_cost": courier_cost, "expenses": expenses, "net_profit": net, "tax": tax, "purchases": purchases,
             "avg_order": round((revenue + delivery_income + tax) / n) if n else 0,

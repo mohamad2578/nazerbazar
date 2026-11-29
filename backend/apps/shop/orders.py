@@ -67,6 +67,9 @@ class Order(TimeStamped):
     status = models.CharField("وضعیت", max_length=16, choices=Status.choices, default=Status.NEW, db_index=True)
     store_note = models.TextField("پاسخ/یادداشت فروشگاه", blank=True)
     closed_at = models.DateTimeField("زمان بسته شدن", null=True, blank=True)
+    coupon = models.ForeignKey("shop.Coupon", null=True, blank=True, on_delete=models.SET_NULL, related_name="orders")
+    coupon_code = models.CharField("کد تخفیف", max_length=20, blank=True)
+    coupon_discount = models.PositiveBigIntegerField("تخفیف کد (ریال)", default=0)
 
     SCOPE = {
         "province": ("store__union__chamber__county__province", "store__covered_unions__chamber__county__province"),

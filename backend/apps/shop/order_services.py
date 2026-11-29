@@ -19,7 +19,7 @@ from apps.accounts.models import User, notify
 from apps.core.utils import normalize_mobile, tracking_code
 from apps.orgs.models import Store
 
-from . import inventory, wallet
+from . import coupons, inventory, wallet
 from .commerce import ShopBundle, UserAddress, WalletTx
 from .models import ShopProduct
 from .orders import Order, OrderEvent, OrderItem
@@ -191,6 +191,10 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         gross += unit_sum * bq
         discount += max(0, unit_sum - b.price) * bq
     goods = gross - discount
+    coupon, coupon_discount = None, 0
+    if str(data.get("coupon") or "").strip():
+        coupon, coupon_discount = coupons.apply(store, data["coupon"], customer, goods, lock=True, ignore_order=order)
+        goods -= coupon_discount
     tax = fee = 0
     if store.is_featured:
         # مالیات، هزینه ارسال و شماره فاکتور فقط برای فروشگاه ویژه (طبق تنظیمات مالی خودش)
@@ -202,8 +206,9 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
             fee = fin.delivery_fee
         order.invoice_no = inventory.next_invoice_no(store)
     order.discount, order.tax, order.delivery_fee = discount, tax, fee
+    order.coupon, order.coupon_code, order.coupon_discount = coupon, coupon.code if coupon else "", coupon_discount
     order.total = goods + tax + fee
-    order.save(update_fields=["discount", "tax", "delivery_fee", "total", "invoice_no"])
+    order.save(update_fields=["discount", "tax", "delivery_fee", "total", "invoice_no", "coupon", "coupon_code", "coupon_discount"])
 
     for pid, qty in need.items():
         p = found[pid]

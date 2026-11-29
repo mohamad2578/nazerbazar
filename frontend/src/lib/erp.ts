@@ -109,6 +109,7 @@ export function printSalesInvoice(o: InvoiceData): boolean {
   <div class="tot">
     <div><span>جمع قیمت کالاها</span><span class="num">${t(o.list_total)}</span></div>
     <div><span>جمع تخفیف‌ها</span><span class="num">${t(o.savings)}</span></div>
+    ${o.coupon_discount ? `<div class="muted"><span>— شامل کد تخفیف ${esc(o.coupon_code)}</span><span class="num">${t(o.coupon_discount)}</span></div>` : ""}
     <div><span>مبلغ کالاهای خریداری‌شده</span><span class="num">${t(goods)}</span></div>
     ${o.tax ? `<div><span>مالیات بر ارزش افزوده (${faNum(s.vat_percent)}٪)</span><span class="num">${t(o.tax)}</span></div>` : ""}
     ${o.delivery_fee ? `<div><span>هزینه ارسال</span><span class="num">${t(o.delivery_fee)}</span></div>` : ""}

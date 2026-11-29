@@ -57,7 +57,7 @@ class OrderSerializer(serializers.ModelSerializer):
         fields = [
             "id", "code", "store", "store_name", "store_phone", "store_address", "customer_name", "customer_phone",
             "delivery", "delivery_display", "address", "lat", "lng", "note", "total", "discount", "tax", "delivery_fee",
-            "invoice_no", "list_total",
+            "coupon_code", "coupon_discount", "invoice_no", "list_total",
             "savings", "payment_method", "payment_method_display", "payment_status", "payment_status_display",
             "status", "status_display", "store_note", "created_at", "items", "events", "payment_url",
             "courier", "courier_name", "courier_mobile", "assigned_at", "picked_at", "delivered_at",

@@ -1,7 +1,12 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends libjpeg62-turbo zlib1g && rm -rf /var/lib/apt/lists/*
+# کتابخانه‌های تصویر؛ چرخ‌های Pillow و psycopg[binary] خودشان این‌ها را همراه دارند، پس این مرحله اختیاری است.
+# روی سرورهایی که deb.debian.org در دسترس نیست (ایران) بدون این گزینه‌ها build دقیقه‌ها گیر می‌کرد؛
+# با مهلت کوتاه و بدون تلاش مجدد، اگر در دسترس نبود رد می‌شود و build ادامه می‌یابد.
+RUN (apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=0 update \
+      && apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=0 install -y --no-install-recommends libjpeg62-turbo zlib1g) \
+    || echo "apt در دسترس نبود؛ ادامه بدون آن"; rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 # در برخی شبکه‌ها (ازجمله ایران) files.pythonhosted.org فیلتر/ناپایدار است؛
 # ابتدا آینه‌های جایگزین را امتحان می‌کنیم و در نهایت PyPI اصلی را.

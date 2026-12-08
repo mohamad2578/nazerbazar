@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from .erp import PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier, SupplierPayment
 from .models import ShopProduct
@@ -51,12 +52,16 @@ def record(product_id: int, delta: int, kind: str, *, ref: str = "", note: str =
         store_id=p.store_id, product=p, kind=kind, qty=delta, unit_cost=move_cost, balance_after=new,
         ref=ref[:40], note=note[:200], by=by,
     )
-    if delta < 0 and p.min_stock and cur > p.min_stock >= new:
-        # عبور از حد سفارش مجدد؛ فقط یک‌بار (هنگام عبور) به مالک فروشگاه اعلان می‌رود
-        from apps.accounts.models import notify
+    if delta < 0 and ((p.min_stock and cur > p.min_stock >= new) or (new <= 0 < cur)):
+        # عبور از حد سفارش مجدد یا صفر شدن موجودی (حتی بدون حد سفارش)؛ فقط یک‌بار هنگام عبور اعلان می‌رود
+        from . import staff
 
-        notify([p.store.owner], f"کمبود موجودی: {p.name}",
-               f"موجودی به {new} رسید (حد سفارش مجدد {p.min_stock}). خرید جدید ثبت کنید.", "/panel/erp/inventory")
+        if new <= 0:
+            staff.notify_units(p.store, ["purchasing", "warehouse", "sales"], f"ناموجود شد: {p.name}",
+                               "موجودی به صفر رسید و خرید مشتری بسته شد. خرید جدید ثبت کنید.", "/panel/erp/inventory")
+        else:
+            staff.notify_units(p.store, ["purchasing", "warehouse"], f"کمبود موجودی: {p.name}",
+                               f"موجودی به {new} رسید (حد سفارش مجدد {p.min_stock}). خرید جدید ثبت کنید.", "/panel/erp/inventory")
     return mv
 
 
@@ -103,12 +108,14 @@ def create_purchase(store, supplier: Supplier, items: list[dict], *, date: date_
     for it in items:
         p = products.get(it["product"])
         qty, cost = int(it["qty"]), int(it["unit_cost"])
+        if it.get("expiry_date") and it.get("production_date") and it["expiry_date"] < it["production_date"]:
+            raise ValidationError({"items": "تاریخ انقضا نمی‌تواند پیش از تاریخ تولید باشد."})
         if not p:
             raise ValidationError({"items": "کالا یافت نشد یا متعلق به این فروشگاه نیست."})
         if qty <= 0 or cost <= 0:
             raise ValidationError({"items": f"تعداد و قیمت خرید «{p.name}» باید بیشتر از صفر باشد."})
-        lines.append((p, qty, cost))
-    goods = sum(q * c for _, q, c in lines)
+        lines.append((p, qty, cost, it))
+    goods = sum(q * c for _, q, c, _i in lines)
     if goods > 10**13 or max(discount, tax, shipping) > 10**13:
         raise ValidationError({"items": "مبلغ فاکتور از حد مجاز بیشتر است؛ تعداد و قیمت‌ها را بررسی کنید."})
     total = goods - discount + tax + shipping
@@ -122,14 +129,59 @@ def create_purchase(store, supplier: Supplier, items: list[dict], *, date: date_
         shipping=shipping, total=total, created_by=by,
     )
     extra = shipping - discount        # حمل (+) و تخفیف (−) به نسبت ارزش هر ردیف در قیمت تمام‌شده می‌نشیند
-    for p, qty, cost in lines:
-        PurchaseItem.objects.create(invoice=inv, product=p, qty=qty, unit_cost=cost)
+    for p, qty, cost, it in lines:
+        PurchaseItem.objects.create(
+            invoice=inv, product=p, qty=qty, unit_cost=cost, brand=str(it.get("brand") or p.brand)[:120],
+            company=str(it.get("company") or "")[:150], pack_label=str(it.get("pack_label") or "")[:30],
+            pack_size=max(1, int(it.get("pack_size") or 1)), batch_no=str(it.get("batch_no") or "")[:40],
+            production_date=it.get("production_date"), expiry_date=it.get("expiry_date"),
+        )
         share = Decimal(extra) * (qty * cost) / goods if goods else Decimal(0)
         landed = max(1, _round(Decimal(qty * cost + share) / qty))
         record(p.pk, qty, Kind.PURCHASE, ref=f"PI{inv.pk}", unit_cost=landed, by=by,
                note=f"فاکتور خرید {number or inv.pk} — {supplier.name}")
     if paid:
         SupplierPayment.objects.create(store=store, supplier=supplier, invoice=inv, amount=paid, date=date, note="پرداخت هنگام ثبت فاکتور")
+    unpriced = [p.name for p, *_ in lines if not p.price or not p.old_price]
+    if unpriced:
+        from . import staff
+
+        shown = "، ".join(unpriced[:3]) + (f" و {len(unpriced) - 3} کالای دیگر" if len(unpriced) > 3 else "")
+        staff.notify_units(store, ["sales"], "کالای آماده‌ی قیمت‌گذاری", f"خرید جدید ثبت شد؛ قیمت‌گذاری و انتشار در سایت: {shown}",
+                           "/panel/erp/inventory?status=unpriced", include_manager=False)
+    return inv
+
+
+@transaction.atomic
+def void_purchase(inv: PurchaseInvoice, *, by=None, reason: str = "") -> PurchaseInvoice:
+    """ابطال فاکتور خرید اشتباه: موجودی هر قلم کم و قیمت تمام‌شده برگردانده می‌شود، جمع‌های فاکتور صفر می‌شود.
+
+    اگر بخشی از کالا فروخته شده و موجودی برای برگشت کافی نیست، ابطال انجام نمی‌شود (اول با تعدیل انبار یا فاکتور اصلاحی روشن کنید).
+    پرداخت‌های ثبت‌شده برای این فاکتور حذف نمی‌شوند و به‌صورت «طلب از تامین‌کننده» در صورت‌حساب می‌مانند."""
+    inv = PurchaseInvoice.objects.select_for_update().get(pk=inv.pk)
+    if inv.voided_at:
+        raise ValidationError({"detail": "این فاکتور قبلاً باطل شده است."})
+    for it in inv.items.select_related("product"):
+        p = ShopProduct.objects.select_for_update().get(pk=it.product_id)
+        cur = p.stock or 0
+        if cur < it.qty:
+            raise ValidationError({"detail": f"«{p.name}» بخشی از این خرید فروخته شده است (موجودی {cur}، خرید {it.qty}). ابطال ممکن نیست."})
+    for it in inv.items.select_related("product"):
+        mv = StockMovement.objects.filter(ref=f"PI{inv.pk}", product_id=it.product_id, kind=Kind.PURCHASE).order_by("id").first()
+        landed = mv.unit_cost if mv else it.unit_cost
+        p = ShopProduct.objects.select_for_update().get(pk=it.product_id)
+        cur = p.stock or 0
+        left = cur - it.qty
+        if left > 0:        # میانگین موزون را به قبل از این خرید برمی‌گردانیم
+            p.cost_price = max(0, _round(Decimal(cur * p.cost_price - it.qty * landed) / left))
+            p.save(update_fields=["cost_price", "updated_at"])
+        record(p.pk, -it.qty, Kind.SUPPLIER_RETURN, ref=f"PI{inv.pk}", by=by, note=f"ابطال فاکتور خرید {inv.number or inv.pk}"[:200])
+    inv.original_total = inv.total
+    inv.total = inv.tax = inv.discount = inv.shipping = 0
+    inv.voided_at = timezone.now()
+    inv.voided_by = by
+    inv.void_reason = reason[:200]
+    inv.save()
     return inv
 
 

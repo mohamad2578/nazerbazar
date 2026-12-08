@@ -249,9 +249,12 @@ def start_online_payment(order: Order, callback_url: str) -> str:
 
 
 def _notify_store(order: Order) -> None:
-    notify(
-        [order.store.owner], f"سفارش جدید {order.code}",
-        f"{order.customer_name} — {order.total:,} ریال ({order.items.count()} قلم)", "/panel/orders",
+    """سفارش جدید: برای فروشگاه ویژه به واحد فروش (و مدیر)، وگرنه به مالک."""
+    from . import staff
+
+    staff.notify_units(
+        order.store, ["sales"], f"سفارش جدید {order.code}",
+        f"{order.customer_name} — {order.total:,} ریال ({order.items.count()} قلم)؛ منتظر تایید واحد فروش", "/panel/orders",
     )
 
 
@@ -330,8 +333,14 @@ def change_order_status(order: Order, actor: User, status: str, note: str = "") 
             raise ValidationError({"status": "در این مرحله امکان لغو توسط شما وجود ندارد."})
     elif status not in STORE_TRANSITIONS.get(order.status, set()):
         raise ValidationError({"status": "تغییر وضعیت از این مرحله مجاز نیست."})
+    else:
+        from . import staff
+
+        staff.check_transition(actor, order, status)     # فروشگاه ویژه: هر مرحله با واحد خودش
 
     order.status = status
+    if status == Order.Status.CONFIRMED and not is_customer:
+        order.approved_by, order.approved_at = actor, timezone.now()
     if note:
         order.store_note = note
     if status in (Order.Status.DELIVERED, Order.Status.CANCELED):
@@ -350,6 +359,19 @@ def change_order_status(order: Order, actor: User, status: str, note: str = "") 
     if status == Order.Status.CANCELED and order.courier_id:
         notify([order.courier.user], f"سفارش {order.code} لغو شد", "نیازی به تحویل نیست.", "/courier")
 
-    target = order.customer if not is_customer else order.store.owner
-    notify([target], f"سفارش {order.code}: {order.get_status_display()}", note, "/panel/orders" if is_customer else "/orders")
+    from . import staff
+
+    if is_customer:
+        staff.notify_units(order.store, ["sales", "warehouse"], f"سفارش {order.code}: {order.get_status_display()}", note, "/panel/orders")
+    else:
+        notify([order.customer], f"سفارش {order.code}: {order.get_status_display()}", note, "/orders")
+        if status == Order.Status.CONFIRMED:
+            # تایید واحد فروش → فاکتور و سفارش برای آماده‌سازی به انبار می‌رود
+            staff.notify_units(order.store, ["warehouse"], f"سفارش {order.code} برای آماده‌سازی",
+                               f"{order.items.count()} قلم؛ فاکتور انبار را ببینید و بسته را آماده کنید.", "/panel/erp/workbench")
+        elif status == Order.Status.READY:
+            staff.notify_units(order.store, ["sales"], f"سفارش {order.code} آماده تحویل به پیک شد", "", "/panel/orders", include_manager=False)
+        elif status == Order.Status.DELIVERED:
+            staff.notify_units(order.store, ["accounting"], f"سفارش {order.code} تحویل شد",
+                               "برای بررسی مالی فاکتور آماده است.", "/panel/erp/finance-review", include_manager=False)
     return order

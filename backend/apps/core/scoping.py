@@ -19,6 +19,25 @@ def _any(paths, value) -> Q:
     return q
 
 
+def store_of(user):
+    """فروشگاه کاربر: فروشگاهی که مالک آن است، یا فروشگاهی که عضو فعال یکی از واحدهای آن است."""
+    if not getattr(user, "is_authenticated", False):
+        return None
+    store = user.stores.first()
+    if store:
+        return store
+    staff = getattr(user, "store_staff", None)
+    if staff and staff.is_active:
+        return staff.store
+    return None
+
+
+def owner_id_of(user):
+    """شناسه‌ی مالک فروشگاهی که کاربر مدیر یا عضو آن است (برای محدودکردن داده‌ها)."""
+    store = store_of(user)
+    return store.owner_id if store else user.pk
+
+
 def scope_filter(user, paths: dict) -> Q:
     role = getattr(user, "role", None)
     if role == "admin":
@@ -29,7 +48,8 @@ def scope_filter(user, paths: dict) -> Q:
         return _any(paths[level], value) if value else Q(pk__in=[])
     if role == "store" and "store" in paths:
         path = paths["store"]
-        return Q(owner=user.pk) if path == "self" else Q(**{f"{path}__owner": user.pk})
+        owner = owner_id_of(user)
+        return Q(owner=owner) if path == "self" else Q(**{f"{path}__owner": owner})
     return Q(pk__in=[])
 
 

@@ -1,15 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Clock, MessageSquareWarning, Package, ShieldCheck, Store, Tags } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { TrendChart } from "../../components/charts";
 import { Badge, Card, Loading, PageHeader, Stat, STATUS_TONE } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAccess } from "../../lib/settings";
 import { useAuth } from "../../lib/auth";
+import { isStaff } from "../../lib/units";
 import { ago, hoursLeft, num, pct } from "../../lib/format";
 
 export default function Dashboard() {
   const { user } = useAuth();
+  if (isStaff(user)) return <Navigate to="/panel/erp/workbench" replace />;      // کارکنان واحدها از میزکار شروع می‌کنند
   return user!.role === "store" ? <StoreDashboard /> : <ManagerDashboard />;
 }
 

@@ -5,7 +5,8 @@ import { Badge, Button, Card, Empty, Field, Loading, PageHeader, Segmented, Sele
 import { api, type Page } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { ago, dateTime, num, telLink, toman, webMapLink } from "../../lib/format";
-import { printSalesInvoice, type InvoiceData } from "../../lib/erp";
+import { printFinanceCopy, printSalesInvoice, printWarehouseSlip, type FinanceDoc, type InvoiceData, type WarehouseDoc } from "../../lib/erp";
+import { unitOf, type Unit } from "../../lib/units";
 import { ORDER_TONE, PAY_TONE, type OrderT } from "../../lib/orders";
 
 /** اقدام بعدی مجاز فروشنده در هر وضعیت */
@@ -17,10 +18,38 @@ const NEXT: Record<string, { status: string; label: string }[]> = {
   out_for_delivery: [{ status: "delivered", label: "تحویل شد" }, { status: "ready", label: "برگشت به فروشگاه" }, { status: "canceled", label: "لغو" }],
 };
 
+/** در فروشگاه ویژه هر مرحله با یک واحد است: فروش تایید/لغو می‌کند، انبار آماده‌سازی و تحویل به پیک. */
+const STATUS_UNITS: Record<string, Unit[]> = {
+  confirmed: ["sales"], canceled: ["sales"], preparing: ["warehouse"], ready: ["warehouse"], out_for_delivery: ["warehouse"], delivered: ["warehouse", "sales"],
+};
+
 export default function Orders() {
   const { user } = useAuth();
-  const [status, setStatus] = useState("");
+  const unit = unitOf(user);
+  const featured = !!user!.store?.is_featured;
+  const hidePrices = featured && unit === "warehouse";
+  // کارکنان فروش و انبار مستقیم «کارهای منتظر خودشان» را می‌بینند: فروش = سفارش جدید، انبار = تاییدشده
+  const work = featured && (unit === "sales" || unit === "warehouse");
+  const [status, setStatus] = useState(unit === "sales" ? "new" : unit === "warehouse" ? "confirmed" : "");
   const [sel, setSel] = useState<OrderT | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const quick = useMutation({
+    mutationFn: ({ id, st }: { id: number; st: string }) => api.post(`/orders/${id}/transition/`, { status: st }),
+    onSuccess: (_r, v) => {
+      toast(v.st === "confirmed" ? "تایید شد و برای انبار ارسال شد" : "ثبت شد");
+      qc.invalidateQueries({ queryKey: ["orders"] }); qc.invalidateQueries({ queryKey: ["orders-summary"] }); qc.invalidateQueries({ queryKey: ["workbench"] });
+    },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+  /** یک‌کلیک: اقدام اصلی واحد برای این وضعیت (بقیه‌ی کارها در جزئیات سفارش) */
+  const nextStep = (o: OrderT): { status: string; label: string } | null => {
+    if (!work) return null;
+    if (unit === "sales" && o.status === "new") return { status: "confirmed", label: "تایید و ارسال به انبار" };
+    if (unit === "warehouse" && o.status === "confirmed") return { status: "preparing", label: "شروع آماده‌سازی" };
+    if (unit === "warehouse" && o.status === "preparing") return { status: "ready", label: "بسته آماده شد" };
+    return null;
+  };
   const q = useQuery({
     queryKey: ["orders", status],
     queryFn: () => api.get<Page<OrderT>>("/orders/", { status: status || undefined, page_size: 100 }),
@@ -29,24 +58,25 @@ export default function Orders() {
   const sum = useQuery({ queryKey: ["orders-summary"], queryFn: () => api.get("/orders/summary/") });
   const rows = q.data?.results ?? [];
   const isStore = user!.role === "store";
+  const canAct = (isStore && (!featured || unit === "manager" || unit === "sales" || unit === "warehouse")) || user!.role === "admin";
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title={isStore ? "سفارش‌های فروشگاه" : "سفارش‌های فروشگاه‌ها"}
-        subtitle={isStore ? "سفارش‌هایی که مشتریان از ویترین اینترنتی شما ثبت کرده‌اند." : undefined}
+        title={unit === "warehouse" ? "سفارش‌های انبار" : unit === "sales" ? "سفارش‌های فروش" : isStore ? "سفارش‌های فروشگاه" : "سفارش‌های فروشگاه‌ها"}
+        subtitle={unit === "warehouse" ? "سفارش‌های تاییدشده را آماده کنید و به پیک بسپارید." : unit === "sales" ? "سفارش‌های تازه را بررسی و تایید کنید تا به انبار برود." : isStore ? "سفارش‌هایی که مشتریان از ویترین اینترنتی شما ثبت کرده‌اند." : undefined}
       />
       {sum.data && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="سفارش جدید" value={num(sum.data.new)} tone={sum.data.new ? "warn" : "ok"} icon={<ShoppingCart className="size-4" />} />
+          {unit !== "warehouse" && <Stat label="منتظر تایید" value={num(sum.data.new)} tone={sum.data.new ? "warn" : "ok"} icon={<ShoppingCart className="size-4" />} />}
           <Stat label="در جریان" value={num(sum.data.open)} icon={<Package className="size-4" />} />
           <Stat label="تحویل‌شده" value={num(sum.data.delivered)} tone="ok" />
-          <Stat label="فروش تحویل‌شده" value={toman(sum.data.revenue)} />
+          {!hidePrices && <Stat label="فروش تحویل‌شده" value={toman(sum.data.revenue)} />}
         </div>
       )}
       <Segmented value={status} onChange={setStatus} options={[
-        { value: "", label: "همه" }, { value: "new", label: "جدید" }, { value: "confirmed", label: "تاییدشده" },
-        { value: "preparing", label: "آماده‌سازی" }, { value: "ready", label: "آماده تحویل" }, { value: "out_for_delivery", label: "در مسیر" },
+        { value: "", label: "همه" }, ...(unit === "warehouse" ? [] : [{ value: "new", label: "منتظر تایید" }]), { value: "confirmed", label: unit === "warehouse" ? "برای آماده‌سازی" : "تاییدشده" },
+        { value: "preparing", label: "در حال آماده‌سازی" }, { value: "ready", label: "آماده تحویل" }, { value: "out_for_delivery", label: "در مسیر" },
         { value: "delivered", label: "تحویل‌شده" }, { value: "canceled", label: "لغوشده" },
       ]} />
 
@@ -71,18 +101,23 @@ export default function Orders() {
                   </div>
                   <div className="mt-0.5 text-xs text-muted">{ago(o.created_at)}</div>
                 </div>
-                <div className="shrink-0 text-left font-bold tabular">{toman(o.total)}</div>
+                {!hidePrices && <div className="shrink-0 text-left font-bold tabular">{toman(o.total)}</div>}
               </div>
+              {nextStep(o) && (
+                <Button className="mt-3 w-full" loading={quick.isPending && quick.variables?.id === o.id}
+                  onClick={(e) => { e.stopPropagation(); quick.mutate({ id: o.id, st: nextStep(o)!.status }); }}>{nextStep(o)!.label}</Button>
+              )}
+              {unit === "warehouse" && o.status === "ready" && <p className="mt-2 text-xs text-brand">برای سپردن به پیک روی سفارش بزنید.</p>}
             </Card>
           ))}
         </div>
       )}
-      {sel && <OrderSheet order={sel} canAct={isStore || user!.role === "admin"} onClose={() => setSel(null)} />}
+      {sel && <OrderSheet order={sel} canAct={canAct} unit={featured ? unit : null} isHead={!!user!.store?.is_head} onClose={() => setSel(null)} />}
     </div>
   );
 }
 
-function OrderSheet({ order, canAct, onClose }: { order: OrderT; canAct: boolean; onClose: () => void }) {
+function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: OrderT; canAct: boolean; unit: Unit | null; isHead: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [note, setNote] = useState("");
@@ -96,7 +131,28 @@ function OrderSheet({ order, canAct, onClose }: { order: OrderT; canAct: boolean
     },
     onError: (e: Error) => toast(e.message, "danger"),
   });
-  const actions = NEXT[order.status] ?? [];
+  // فروشگاه ویژه: فقط اقدام‌های واحد خودم؛ لغو فقط سرپرست فروش یا مدیر
+  const actions = (NEXT[order.status] ?? []).filter((a) =>
+    !unit || unit === "manager" || ((STATUS_UNITS[a.status] ?? []).includes(unit) && (a.status !== "canceled" || isHead)));
+  const hidePrices = unit === "warehouse";
+  const work = unit === "sales" || unit === "warehouse";
+  const ActionsBlock = canAct && actions.length > 0 && (
+    <div className={work ? "mb-4 space-y-2" : "mt-5 space-y-3 border-t border-line pt-4"}>
+      {!work && (
+        <Field label="یادداشت برای مشتری (اختیاری)">
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} className="min-h-16" placeholder="مثلا: سفارش شما تا یک ساعت دیگر آماده است." />
+        </Field>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {actions.map((a, i) => (
+          <Button key={a.status} className={work && i === 0 ? "flex-1" : undefined} variant={a.status === "canceled" ? "danger" : i === 0 || !work ? "primary" : "secondary"}
+            loading={m.isPending} onClick={() => (a.status !== "canceled" || confirm("این سفارش لغو شود؟")) && m.mutate(a.status)}>{a.label}</Button>
+        ))}
+      </div>
+    </div>
+  );
+  const doc = async <T,>(kind: string) => api.get<T>(`/orders/${order.id}/documents/`, { kind });
+  const blocked = () => toast("اجازه باز شدن پنجره جدید را بدهید", "danger");
 
   return (
     <Sheet open onClose={onClose} title={`سفارش ${order.code}`}>
@@ -104,6 +160,8 @@ function OrderSheet({ order, canAct, onClose }: { order: OrderT; canAct: boolean
         <Badge tone={ORDER_TONE[order.status]}>{order.status_display}</Badge>
         <span className="text-xs text-muted">{dateTime(order.created_at)}</span>
       </div>
+
+      {work && <div className="mt-4">{ActionsBlock}</div>}
 
       <div className="mt-4 space-y-1.5 rounded-xl bg-surface-2 p-3 text-sm">
         <p className="flex items-center gap-1.5"><User className="size-4 text-muted" /> {order.customer_name}</p>
@@ -133,49 +191,52 @@ function OrderSheet({ order, canAct, onClose }: { order: OrderT; canAct: boolean
             <div className="min-w-0">
               <div className="truncate">{it.name}</div>
               <div className="text-xs text-muted">
-                {toman(it.price)} × {num(it.quantity)} {it.unit_display}
+                {hidePrices ? `${num(it.quantity)} ${it.unit_display}` : `${toman(it.price)} × ${num(it.quantity)} ${it.unit_display}`}
                 {it.bundle_name && <span className="text-brand"> · بسته «{it.bundle_name}»</span>}
               </div>
             </div>
-            <b className="shrink-0 tabular">{toman(it.line_total)}</b>
+            {!hidePrices && <b className="shrink-0 tabular">{toman(it.line_total)}</b>}
           </div>
         ))}
-        {order.savings > 0 && (
+        {!hidePrices && order.savings > 0 && (
           <div className="flex items-center justify-between px-3 py-2 text-sm text-ok">
             <span>تخفیف به مشتری</span>
             <b className="tabular">{toman(order.savings)}</b>
           </div>
         )}
-        <div className="flex items-center justify-between px-3 py-2.5">
-          <span className="text-sm font-medium">مبلغ کل</span>
-          <b className="tabular">{toman(order.total)}</b>
-        </div>
-      </div>
-      <Button className="mt-3 w-full" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { const d = await api.get<InvoiceData>(`/orders/${order.id}/invoice/`); printSalesInvoice(d) || toast("اجازه باز شدن پنجره جدید را بدهید", "danger"); }}>
-        چاپ فاکتور
-      </Button>
-
-      {order.delivery === "delivery" && (canAct || order.courier) && <CourierBox order={order} canAct={canAct} onDone={onClose} />}
-
-      {canAct && actions.length > 0 && (
-        <div className="mt-5 space-y-3 border-t border-line pt-4">
-          <Field label="یادداشت برای مشتری (اختیاری)">
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} className="min-h-16" placeholder="مثلا: سفارش شما تا یک ساعت دیگر آماده است." />
-          </Field>
-          <div className="flex flex-wrap gap-2">
-            {actions.map((a) => (
-              <Button
-                key={a.status}
-                variant={a.status === "canceled" ? "danger" : "primary"}
-                loading={m.isPending}
-                onClick={() => m.mutate(a.status)}
-              >
-                {a.label}
-              </Button>
-            ))}
+        {!hidePrices && (
+          <div className="flex items-center justify-between px-3 py-2.5">
+            <span className="text-sm font-medium">مبلغ کل</span>
+            <b className="tabular">{toman(order.total)}</b>
           </div>
+        )}
+      </div>
+      {unit ? (
+        <div className="mt-3 space-y-2 rounded-xl border border-line p-3">
+          <div className="text-xs font-medium text-muted">سه سند این خرید</div>
+          <div className="flex flex-wrap gap-2">
+            {unit !== "warehouse" && unit !== "purchasing" && (
+              <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printSalesInvoice(await doc<InvoiceData>("customer")) || blocked(); }}>فاکتور مشتری</Button>
+            )}
+            {unit !== "warehouse" && (
+              <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printFinanceCopy(await doc<FinanceDoc>("finance"), order.store_name) || blocked(); }}>نسخه مالی</Button>
+            )}
+            {unit !== "accounting" && (
+              <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printWarehouseSlip(await doc<WarehouseDoc>("warehouse")) || blocked(); }}>برگ انبار</Button>
+            )}
+          </div>
+          {order.approved_at && <p className="text-xs text-muted">تایید واحد فروش: {dateTime(order.approved_at)}</p>}
+          {order.finance_checked_at && <p className="text-xs text-ok">بررسی مالی: {dateTime(order.finance_checked_at)}{order.finance_note && ` — ${order.finance_note}`}</p>}
         </div>
+      ) : (
+        <Button className="mt-3 w-full" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { const d = await api.get<InvoiceData>(`/orders/${order.id}/invoice/`); printSalesInvoice(d) || blocked(); }}>
+          چاپ فاکتور
+        </Button>
       )}
+
+      {order.delivery === "delivery" && (canAct || order.courier) && <CourierBox order={order} canAct={canAct && (!unit || unit === "manager" || unit === "warehouse")} onDone={onClose} />}
+
+      {!work && ActionsBlock}
 
       <ol className="mt-5 space-y-3 border-r-2 border-line pr-4">
         {order.events.map((e, i) => (
@@ -218,7 +279,7 @@ function CourierBox({ order, canAct, onDone }: { order: OrderT; canAct: boolean;
             <option value="">— بدون پیک —</option>
             {(list.data ?? []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.name || c.mobile}</option>)}
           </Select>
-          <Button loading={m.isPending} disabled={String(order.courier ?? "") === courier} onClick={() => m.mutate()}>ارسال</Button>
+          <Button loading={m.isPending} disabled={String(order.courier ?? "") === courier} onClick={() => m.mutate()}>سپردن به پیک</Button>
         </div>
       )}
       {canAct && !editable && !order.courier_name && <p className="mt-1 text-xs text-muted">در این وضعیت امکان تعیین پیک نیست.</p>}

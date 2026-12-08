@@ -104,6 +104,11 @@ class PurchaseInvoice(TimeStamped):
     shipping = models.PositiveBigIntegerField("هزینه حمل (ریال)", default=0)
     total = models.PositiveBigIntegerField("جمع کل (ریال)", default=0)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    # ابطال: موجودی برمی‌گردد و جمع‌ها صفر می‌شود (گزارش‌ها خودکار درست می‌شوند)؛ مبلغ اصلی برای سابقه نگه داشته می‌شود
+    voided_at = models.DateTimeField("زمان ابطال", null=True, blank=True)
+    voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    void_reason = models.CharField("دلیل ابطال", max_length=200, blank=True)
+    original_total = models.PositiveBigIntegerField("جمع کل پیش از ابطال (ریال)", default=0)
 
     class Meta:
         verbose_name = "فاکتور خرید"
@@ -116,6 +121,14 @@ class PurchaseItem(models.Model):
     product = models.ForeignKey("shop.ShopProduct", on_delete=models.PROTECT, related_name="purchase_items")
     qty = models.PositiveIntegerField()
     unit_cost = models.PositiveBigIntegerField("قیمت خرید واحد (ریال)")
+    # مشخصات تامین (واحد خرید)
+    brand = models.CharField("برند", max_length=120, blank=True)
+    company = models.CharField("شرکت تولیدکننده / عرضه‌کننده", max_length=150, blank=True)
+    pack_label = models.CharField("گروه‌بندی (کارتن، بسته، پالت…)", max_length=30, blank=True)
+    pack_size = models.PositiveIntegerField("تعداد در هر گروه", default=1)
+    batch_no = models.CharField("شماره بچ / سری ساخت", max_length=40, blank=True)
+    production_date = models.DateField("تاریخ تولید", null=True, blank=True)
+    expiry_date = models.DateField("تاریخ انقضا", null=True, blank=True)
 
     @property
     def line_total(self) -> int:
@@ -225,3 +238,31 @@ class CustomerNote(TimeStamped):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["store", "customer"], name="uniq_customer_note")]
+
+
+class StoreStaff(TimeStamped):
+    """عضو واحدهای فروشگاه ویژه (خرید، انبار، فروش، حسابداری)؛ مدیر فروشگاه همان مالک است و رکورد ندارد.
+
+    هر کاربر حداکثر عضو یک فروشگاه است. هر واحد یک سرپرست (is_head) و چند کارمند دارد.
+    """
+
+    class Unit(models.TextChoices):
+        PURCHASING = "purchasing", "واحد خرید و تامین"
+        WAREHOUSE = "warehouse", "واحد انبار"
+        SALES = "sales", "واحد فروش"
+        ACCOUNTING = "accounting", "واحد حسابداری و مالی"
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="staff")
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="store_staff")
+    unit = models.CharField("واحد", max_length=12, choices=Unit.choices)
+    is_head = models.BooleanField("سرپرست واحد", default=False)
+    is_active = models.BooleanField("فعال", default=True)
+
+    class Meta:
+        verbose_name = "عضو واحد فروشگاه"
+        verbose_name_plural = "اعضای واحدهای فروشگاه"
+        ordering = ["unit", "-is_head", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["store", "unit"], condition=models.Q(is_head=True, is_active=True),
+                                    name="uniq_active_head_per_unit"),
+        ]

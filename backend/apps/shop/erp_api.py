@@ -12,27 +12,29 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from . import erp_reports, inventory
+from . import erp_reports, inventory, staff
 from .erp import Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier, SupplierPayment
 from .models import ShopProduct
 
 
-def featured_store(request):
-    """فروشگاه ویژه‌ی فعالِ کاربر؛ در غیر این صورت ۴۰۳."""
-    u = request.user
-    store = u.stores.first() if u.is_authenticated and u.role == "store" else None
-    if not store or not store.is_featured or store.status != "active":
-        raise PermissionDenied("این بخش فقط برای مالک فروشگاه ویژه است.")
-    return store
+def featured_store(request, perm: str | None = None):
+    """فروشگاه ویژه‌ی فعالِ کاربر (مدیر یا عضو یک واحد)؛ با `perm` قابلیت واحد هم بررسی می‌شود. وگرنه ۴۰۳."""
+    return staff.require(request, perm) if perm else staff.active_store(request.user)
 
 
 class FeaturedOwner(BasePermission):
+    """فقط مدیر فروشگاه ویژه (مالک)."""
+
     def has_permission(self, request, view):
         try:
-            featured_store(request)
+            store = staff.active_store(request.user)
         except PermissionDenied:
             return False
-        return True
+        return staff.unit_of(request.user, store) == staff.MANAGER
+
+
+def _hide_cost(request) -> bool:
+    return not staff.can_see_cost(request.user)
 
 
 MAX_MONEY = 10**13          # ۱ هزار میلیارد تومان؛ بالاتر از این قطعا خطای ورودی است
@@ -113,13 +115,13 @@ def settings_view(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, FeaturedOwner])
+@permission_classes([IsAuthenticated, staff.perm_class("finance")])
 def dashboard_view(request):
     return Response(erp_reports.dashboard(featured_store(request)))
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, FeaturedOwner])
+@permission_classes([IsAuthenticated, staff.perm_class("finance")])
 def sales_report_view(request):
     start, end = erp_reports.parse_range(request.query_params)
     return Response(erp_reports.sales_report(featured_store(request), start, end))
@@ -129,11 +131,19 @@ def sales_report_view(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, FeaturedOwner])
+@permission_classes([IsAuthenticated, staff.perm_class("catalog.read")])
 def inventory_list(request):
     store = featured_store(request)
     rows = erp_reports.inventory_rows(store, request.query_params.get("q", ""), request.query_params.get("status", ""))
-    return Response({
+    if _hide_cost(request):     # قیمت خرید/تمام‌شده فقط برای مدیر، خرید و حسابداری
+        for r in rows:
+            r["cost_price"] = r["value"] = r["margin"] = None
+        return Response({
+            "results": rows, "can_see_cost": False,
+            "summary": {"items": len(rows), "cost_value": None, "sale_value": sum(r["sale_value"] for r in rows),
+                        "low": sum(1 for r in rows if r["status"] == "low"), "out": sum(1 for r in rows if r["status"] == "out")},
+        })
+    return Response({"can_see_cost": True,
         "results": rows,
         "summary": {
             "items": len(rows), "cost_value": sum(r["value"] for r in rows), "sale_value": sum(r["sale_value"] for r in rows),
@@ -143,11 +153,25 @@ def inventory_list(request):
 
 
 @api_view(["PATCH"])
-@permission_classes([IsAuthenticated, FeaturedOwner])
+@permission_classes([IsAuthenticated, staff.perm_class("catalog.details", "catalog.pricing")])
 def inventory_update(request, pk):
-    """ویرایش مشخصات انبارداری کالا: کد کالا، حد سفارش مجدد، محل قفسه و (دستی) قیمت تمام‌شده."""
-    p = get_object_or_404(ShopProduct, pk=pk, store=featured_store(request))
+    """ویرایش مشخصات کالا. کد/قفسه/حد سفارش: خرید و انبار؛ قیمت فروش و مصرف‌کننده: فقط فروش؛ قیمت تمام‌شده: خرید و حسابداری."""
+    store = featured_store(request)
+    p = get_object_or_404(ShopProduct, pk=pk, store=store)
     d = request.data
+    me = request.user
+    for f, perm in (("sku", "catalog.details"), ("shelf", "catalog.details"), ("min_stock", "catalog.details"),
+                    ("cost_price", "cost.view"), ("price", "catalog.pricing"), ("old_price", "catalog.pricing"), ("is_active", "catalog.pricing")):
+        if f in d and not staff.can(me, perm, store):
+            raise PermissionDenied("ویرایش این فیلد در حوزه‌ی واحد شما نیست.")
+    if "price" in d:
+        p.price = _int(d["price"], "price", default=None, minimum=1)
+    if "old_price" in d:
+        p.old_price = _int(d["old_price"], "old_price", default=0) or None
+    if "is_active" in d:
+        if d["is_active"] and not p.price:
+            raise ValidationError({"price": "برای نمایش در سایت، اول قیمت فروش را وارد کنید."})
+        p.is_active = bool(d["is_active"])
     if "sku" in d:
         p.sku = str(d["sku"]).strip()[:40]
     if "shelf" in d:
@@ -156,16 +180,20 @@ def inventory_update(request, pk):
         p.min_stock = _int(d["min_stock"], "min_stock", maximum=MAX_QTY)
     if "cost_price" in d:
         p.cost_price = _int(d["cost_price"], "cost_price")
-    p.save(update_fields=["sku", "shelf", "min_stock", "cost_price", "updated_at"])
-    return Response({"ok": True})
+    p.save(update_fields=["sku", "shelf", "min_stock", "cost_price", "price", "old_price", "is_active", "updated_at"])
+    # قیمت خرید از فروش پنهان است؛ فقط یک پرچم برمی‌گردد تا فروش بداند قیمتش زیر قیمت تمام‌شده است
+    return Response({"ok": True, "below_cost": bool(p.cost_price and p.price and p.price < p.cost_price)})
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, FeaturedOwner])
+@permission_classes([IsAuthenticated, staff.perm_class("inventory.adjust")])
 def inventory_adjust(request, pk):
-    """تعدیل موجودی: {mode: set|delta, value, kind: adjust|damage|supplier_return|opening, note}"""
+    """تعدیل موجودی: {mode: set|delta, value, kind: adjust|damage|supplier_return|opening, note}
+    کارمند انبار فقط ضایعات ثبت می‌کند؛ تعدیل و انبارگردانی با سرپرست انبار یا مدیر است."""
     p = get_object_or_404(ShopProduct, pk=pk, store=featured_store(request))
     d = request.data
+    if (d.get("kind") or "adjust") != "damage" and staff.unit_of(request.user) != staff.MANAGER and not staff.is_head(request.user):
+        raise PermissionDenied("تعدیل موجودی فقط با سرپرست انبار یا مدیر فروشگاه است؛ کارمند انبار فقط ضایعات ثبت می‌کند.")
     value = _int(d.get("value"), "value", default=None, minimum=-MAX_QTY, maximum=MAX_QTY)
     kind = d.get("kind") or StockMovement.Kind.ADJUST
     note = (d.get("note") or "").strip()
@@ -192,12 +220,21 @@ class MovementSerializer(serializers.ModelSerializer):
     def get_by_name(self, m):
         return (m.by.full_name or m.by.mobile) if m.by_id else ""
 
+    def to_representation(self, m):
+        data = super().to_representation(m)
+        if self.context.get("hide_cost"):
+            data["unit_cost"] = None
+        return data
+
 
 class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """دفتر حرکت کالا (ورود و خروج انبار) با فیلتر کالا، نوع و بازه تاریخ."""
 
     serializer_class = MovementSerializer
-    permission_classes = [IsAuthenticated, FeaturedOwner]
+    permission_classes = [IsAuthenticated, staff.perm_class("movements.read")]
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "hide_cost": _hide_cost(self.request)}
 
     def get_queryset(self):
         qs = StockMovement.objects.filter(store=featured_store(self.request)).select_related("product", "by")
@@ -222,9 +259,23 @@ class SupplierSerializer(serializers.ModelSerializer):
         fields = ["id", "name", "phone", "address", "note", "is_active"]
 
 
+class _ReadWritePerm(BasePermission):
+    """خواندن با قابلیت‌های read_perms و نوشتن با write_perms که ویوست روی خودش می‌گذارد."""
+
+    def has_permission(self, request, view):
+        try:
+            store = staff.active_store(request.user)
+        except PermissionDenied:
+            return False
+        perms = view.read_perms if request.method in ("GET", "HEAD", "OPTIONS") else view.write_perms
+        return any(staff.can(request.user, p, store) for p in perms)
+
+
 class SupplierViewSet(viewsets.ModelViewSet):
     serializer_class = SupplierSerializer
-    permission_classes = [IsAuthenticated, FeaturedOwner]
+    permission_classes = [IsAuthenticated, _ReadWritePerm]
+    read_perms = ("purchase.read",)
+    write_perms = ("supplier.write",)
     pagination_class = None
     http_method_names = ["get", "post", "patch", "head", "options"]
 
@@ -241,9 +292,9 @@ class SupplierViewSet(viewsets.ModelViewSet):
             r.update(bal.get(r["id"], {"purchased": 0, "paid": 0, "balance": 0}))
         return Response(data)
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, staff.perm_class("supplier.pay")])
     def pay(self, request, pk=None):
-        """پرداخت به تامین‌کننده (تسویه بدهی)؛ amount به ریال."""
+        """پرداخت به تامین‌کننده (تسویه بدهی)؛ amount به ریال. فقط واحد مالی."""
         store = featured_store(request)
         sup = self.get_object()
         d = request.data
@@ -275,7 +326,8 @@ class PurchaseItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PurchaseItem
-        fields = ["id", "product", "product_name", "qty", "unit_cost", "line_total"]
+        fields = ["id", "product", "product_name", "qty", "unit_cost", "line_total", "brand", "company", "pack_label", "pack_size",
+                  "batch_no", "production_date", "expiry_date"]
 
 
 class PurchaseSerializer(serializers.ModelSerializer):
@@ -286,7 +338,7 @@ class PurchaseSerializer(serializers.ModelSerializer):
     class Meta:
         model = PurchaseInvoice
         fields = ["id", "supplier", "supplier_name", "number", "date", "note", "discount", "tax", "shipping", "total", "paid", "items",
-                  "created_at"]
+                  "created_at", "voided_at", "void_reason", "original_total"]
 
     def get_paid(self, inv):
         return sum(p.amount for p in inv.payments.all())
@@ -296,7 +348,9 @@ class PurchaseViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
     """فاکتورهای خرید؛ ثبت فاکتور موجودی را زیاد و قیمت تمام‌شده را به‌روز می‌کند (ویرایش ندارد؛ اصلاح با تعدیل انبار)."""
 
     serializer_class = PurchaseSerializer
-    permission_classes = [IsAuthenticated, FeaturedOwner]
+    permission_classes = [IsAuthenticated, _ReadWritePerm]
+    read_perms = ("purchase.read",)
+    write_perms = ("purchase.write",)
 
     def get_queryset(self):
         qs = PurchaseInvoice.objects.filter(store=featured_store(self.request)).select_related("supplier").prefetch_related(
@@ -317,13 +371,32 @@ class PurchaseViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets
             raise ValidationError({"items": "فهرست اقلام نامعتبر است."})
         items = [{"product": _int(i.get("product"), "items", default=None),
                   "qty": _int(i.get("qty"), "items", default=None, minimum=1, maximum=MAX_QTY),
-                  "unit_cost": _int(i.get("unit_cost"), "items", default=None, minimum=1)} for i in raw]
+                  "unit_cost": _int(i.get("unit_cost"), "items", default=None, minimum=1),
+                  "brand": str(i.get("brand") or "").strip(), "company": str(i.get("company") or "").strip(),
+                  "pack_label": str(i.get("pack_label") or "").strip(),
+                  "pack_size": _int(i.get("pack_size"), "items", default=1, minimum=1, maximum=MAX_QTY),
+                  "batch_no": str(i.get("batch_no") or "").strip(),
+                  "production_date": _date(i["production_date"], "items") if i.get("production_date") else None,
+                  "expiry_date": _date(i["expiry_date"], "items") if i.get("expiry_date") else None} for i in raw]
         inv = inventory.create_purchase(
             store, supplier, items, date=_date(d.get("date")), number=str(d.get("number") or "").strip(),
             note=str(d.get("note") or "").strip(), discount=_int(d.get("discount"), "discount"), tax=_int(d.get("tax"), "tax"),
             shipping=_int(d.get("shipping"), "shipping"), paid=_int(d.get("paid"), "paid"), by=request.user,
         )
         return Response(PurchaseSerializer(self.get_queryset().get(pk=inv.pk)).data, status=201)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, staff.perm_class("purchase.write")])
+    def void(self, request, pk=None):
+        """ابطال فاکتور خرید اشتباه (فقط سرپرست واحد خرید یا مدیر)؛ موجودی و قیمت تمام‌شده برمی‌گردد."""
+        store = featured_store(request, "purchase.write")
+        if not (staff.is_head(request.user) or staff.unit_of(request.user, store) == staff.MANAGER):
+            raise PermissionDenied("ابطال فاکتور خرید فقط با سرپرست واحد خرید یا مدیر فروشگاه است.")
+        reason = str(request.data.get("reason") or "").strip()
+        if not reason:
+            raise ValidationError({"reason": "دلیل ابطال را بنویسید."})
+        inv = self.get_object()
+        inventory.void_purchase(inv, by=request.user, reason=reason)
+        return Response(PurchaseSerializer(self.get_queryset().get(pk=inv.pk)).data)
 
 
 # ───────────────────────── هزینه‌ها ─────────────────────────
@@ -344,7 +417,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
 class ExpenseViewSet(viewsets.ModelViewSet):
     serializer_class = ExpenseSerializer
-    permission_classes = [IsAuthenticated, FeaturedOwner]
+    permission_classes = [IsAuthenticated, staff.perm_class("expenses")]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
@@ -385,10 +458,12 @@ class _SafeWriter:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, FeaturedOwner])
+@permission_classes([IsAuthenticated, staff.perm_class("finance", "purchase.read", "movements.read", "catalog.read")])
 def export_csv(request, name):
     """خروجی CSV (UTF-8 با BOM برای اکسل): sales | inventory | movements | expenses | purchases"""
-    store = featured_store(request)
+    need = {"sales": "finance", "expenses": "expenses", "purchases": "purchase.read", "movements": "movements.read",
+            "inventory": "catalog.read"}.get(name)
+    store = featured_store(request, need) if need else featured_store(request)
     start, end = erp_reports.parse_range(request.query_params)
     out = HttpResponse(content_type="text/csv; charset=utf-8")
     out["Content-Disposition"] = f'attachment; filename="{name}-{start}-{end}.csv"'
@@ -405,13 +480,15 @@ def export_csv(request, name):
             w.writerow([r["name"], r["qty"], r["revenue"], r["cost"], r["profit"], r["margin"]])
     elif name == "inventory":
         w.writerow(["کالا", "برند", "کد کالا", "قفسه", "موجودی", "حد سفارش", "قیمت تمام‌شده", "قیمت فروش", "ارزش موجودی (تمام‌شده)", "وضعیت"])
+        hide = _hide_cost(request)
         for r in erp_reports.inventory_rows(store):
             w.writerow([r["name"], r["brand"], r["sku"], r["shelf"], r["stock"] if r["stock"] is not None else "نامحدود", r["min_stock"],
-                        r["cost_price"], r["price"], r["value"], r["status"]])
+                        "" if hide else r["cost_price"], r["price"], "" if hide else r["value"], r["status"]])
     elif name == "movements":
         w.writerow(["زمان", "کالا", "نوع", "تعداد", "قیمت واحد", "موجودی پس از حرکت", "مرجع", "توضیح"])
         for m in StockMovement.objects.filter(store=store, created_at__date__gte=start, created_at__date__lte=end).select_related("product"):
-            w.writerow([m.created_at.strftime("%Y-%m-%d %H:%M"), m.product.name, m.get_kind_display(), m.qty, m.unit_cost, m.balance_after,
+            w.writerow([m.created_at.strftime("%Y-%m-%d %H:%M"), m.product.name, m.get_kind_display(), m.qty,
+                        "" if _hide_cost(request) else m.unit_cost, m.balance_after,
                         m.ref, m.note])
     elif name == "expenses":
         w.writerow(["تاریخ", "دسته", "مبلغ (ریال)", "شرح"])

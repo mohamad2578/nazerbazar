@@ -129,7 +129,37 @@ class Command(BaseCommand):
             p.refresh_from_db()
             if (p.stock or 0) != left:
                 inventory.adjust(p, set_to=left, note="شمارش انبار (نمایشی)")
+        self.seed_units(store, rnd)
         self.stdout.write(self.style.SUCCESS(f"آماده شد: {n_orders} سفارش تحویل‌شده، ۱۸ مشتری، ۲ پیک، ۳ کد تخفیف در «{store.name}»."))
+        self.stdout.write("کارکنان نمایشی (رمز demo12345): خرید 09120008001، انبار 09120008002 (کارمند انبار 09120008005)، فروش 09120008003، حسابداری 09120008004")
+
+    def seed_units(self, store, rnd):
+        """واحدهای نمایشی: سرپرست هر واحد (+ یک کارمند انبار)، تاریخ انقضا روی چند خرید و دو سفارش منتظر تایید فروش."""
+        from apps.shop.erp import PurchaseItem, StoreStaff
+
+        spec = (("09120008001", "purchasing", "علی خریدار", True), ("09120008002", "warehouse", "رضا انباردار", True),
+                ("09120008003", "sales", "مریم فروش", True), ("09120008004", "accounting", "زهرا حسابدار", True),
+                ("09120008005", "warehouse", "حسین کمک‌انباردار", False))
+        for mobile, unit, name, head in spec:
+            first, last = name.split(" ", 1)
+            u, _ = User.objects.get_or_create(mobile=mobile, defaults={"first_name": first, "last_name": last, "role": Role.STORE})
+            u.role = Role.STORE
+            u.set_password("demo12345")
+            u.save()
+            StoreStaff.objects.update_or_create(user=u, defaults={"store": store, "unit": unit, "is_head": head, "is_active": True})
+        today = timezone.localdate()
+        for k, it in enumerate(PurchaseItem.objects.filter(invoice__store=store).order_by("-invoice__date")[:6]):
+            it.brand = it.product.brand or "نمونه"
+            it.company = "شرکت صنایع غذایی هگمتانه"
+            it.pack_label, it.pack_size, it.batch_no = "کارتن", 12, f"B{240 + k}"
+            it.production_date = today - timedelta(days=90)
+            it.expiry_date = today + timedelta(days=(-5, 12, 25, 40, 200, 300)[k])
+            it.save()
+        cust = User.objects.filter(mobile__startswith=DEMO_PREFIX).first()
+        for _ in range(2):
+            before = set(Order.objects.values_list("pk", flat=True))
+            self.make_order(store, cust, list(ShopProduct.objects.filter(store=store, is_active=True, stock__gt=5)), 0, rnd, [], None, status="new")
+            Order.objects.exclude(pk__in=before).update(payment_status="paid")
 
     def make_order(self, store, cust, products, days_ago, rnd, couriers, coupon, status="delivered") -> int:
         fin = inventory.get_settings(store)

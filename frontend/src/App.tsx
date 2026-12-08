@@ -46,6 +46,11 @@ const ErpCustomers = lazy(() => import("./pages/panel/erp/Customers"));
 const ErpCoupons = lazy(() => import("./pages/panel/erp/Coupons"));
 const ErpInsights = lazy(() => import("./pages/panel/erp/Insights"));
 const ErpStocktake = lazy(() => import("./pages/panel/erp/Stocktake"));
+const ErpWorkbench = lazy(() => import("./pages/panel/erp/Workbench"));
+const ErpProducts = lazy(() => import("./pages/panel/erp/Products"));
+const ErpStaff = lazy(() => import("./pages/panel/erp/Staff"));
+const ErpFinanceReview = lazy(() => import("./pages/panel/erp/FinanceReview"));
+const ErpExpiry = lazy(() => import("./pages/panel/erp/Expiry"));
 const CourierApp = lazy(() => import("./pages/courier/CourierApp"));
 const Prices = lazy(() => import("./pages/panel/Prices"));
 const PriceApprovals = lazy(() => import("./pages/panel/PriceApprovals"));
@@ -134,6 +139,11 @@ export default function App() {
           <Route path="erp/coupons" element={<RequireAuth roles={["store"]}><ErpCoupons /></RequireAuth>} />
           <Route path="erp/insights" element={<RequireAuth roles={["store"]}><ErpInsights /></RequireAuth>} />
           <Route path="erp/stocktake" element={<RequireAuth roles={["store"]}><ErpStocktake /></RequireAuth>} />
+          <Route path="erp/workbench" element={<RequireAuth roles={["store"]}><ErpWorkbench /></RequireAuth>} />
+          <Route path="erp/products" element={<RequireAuth roles={["store"]}><ErpProducts /></RequireAuth>} />
+          <Route path="erp/staff" element={<RequireAuth roles={["store"]}><ErpStaff /></RequireAuth>} />
+          <Route path="erp/finance-review" element={<RequireAuth roles={["store"]}><ErpFinanceReview /></RequireAuth>} />
+          <Route path="erp/expiry" element={<RequireAuth roles={["store"]}><ErpExpiry /></RequireAuth>} />
           <Route path="specials" element={<RequireAuth roles={["store"]}><Specials /></RequireAuth>} />
           <Route path="orders" element={<RequireAuth roles={["store", "union", "chamber", "governorate"]}><Orders /></RequireAuth>} />
           <Route path="complaints" element={<Complaints />} />

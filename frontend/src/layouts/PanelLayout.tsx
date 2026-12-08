@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity, AlertTriangle, History, MessageSquareText, SlidersHorizontal, BadgePercent, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, DatabaseBackup, FileSpreadsheet, GalleryHorizontal, Globe2, Home, Landmark, LogOut, Map, Menu, MessageSquareWarning,
-  Bike, Calculator, LineChart, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Ticket, Truck, Users, UserRound, X,
+  Bike, Calculator, CalendarClock, LineChart, ShieldCheck, UsersRound, LayoutDashboard, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Ticket, Truck, Users, UserRound, X,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -9,6 +9,7 @@ import { cx } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth, type Role } from "../lib/auth";
 import { useAccess } from "../lib/settings";
+import { isStaff, unitOf, type Unit } from "../lib/units";
 import { num } from "../lib/format";
 import { Logo } from "./PublicLayout";
 
@@ -20,7 +21,11 @@ type Item = {
   reports?: string[];
   /** فقط برای مالک فروشگاه ویژه (انبار و حسابداری) */
   featured?: boolean;
+  /** واحدهایی از فروشگاه ویژه که این منو را می‌بینند (مدیر همیشه می‌بیند). بدون این فیلد: فقط مدیر. */
+  units?: Unit[];
 };
+
+const ALL_UNITS: Unit[] = ["purchasing", "warehouse", "sales", "accounting"];
 
 const G: Role[] = ["governorate", "samt"];
 const GC: Role[] = ["governorate", "samt", "chamber"];
@@ -31,6 +36,7 @@ const LOAD: Role[] = ["samt", "governorate"];
 
 export const NAV: Item[] = [
   { to: "/panel", label: "داشبورد", icon: Home, roles: [...M, "store"], end: true, mobile: true },
+  { to: "/panel/erp/workbench", label: "میزکار واحد من", short: "میزکار", icon: LayoutDashboard, roles: ["store"], featured: true, units: ALL_UNITS, mobile: true },
   { to: "/panel/prices", label: "قیمت‌های من", icon: Tags, roles: ["store"], mobile: true },
   { to: "/panel/stores", label: "فروشگاه‌ها", icon: Store, roles: M, mobile: true, section: "stores" },
   { to: "/panel/products", label: "حداکثر قیمت کالاهای اساسی", short: "کالای اساسی", icon: Package, roles: M, mobile: true, section: "products" },
@@ -38,21 +44,25 @@ export const NAV: Item[] = [
   { to: "/panel/price-approvals", label: "تایید نرخ‌ها", icon: ClipboardCheck, roles: REVIEW, mobile: true },
   { to: "/panel/price-upload", label: "بارگذاری نرخ‌ها", icon: FileSpreadsheet, roles: LOAD },
   { to: "/panel/price-log", label: "سابقه حداکثر قیمت‌ها", icon: History, roles: ["samt"] },
-  { to: "/panel/orders", label: "سفارش‌ها", icon: ShoppingCart, roles: [...M, "store"], mobile: true, section: "orders" },
-  { to: "/panel/erp", label: "داشبورد مالی و انبار", short: "مالی", icon: Calculator, roles: ["store"], featured: true, end: true, mobile: true },
-  { to: "/panel/erp/inventory", label: "موجودی انبار", short: "انبار", icon: Boxes, roles: ["store"], featured: true },
-  { to: "/panel/erp/purchases", label: "خرید و تامین‌کنندگان", icon: Truck, roles: ["store"], featured: true },
-  { to: "/panel/erp/stocktake", label: "پیشنهاد خرید و انبارگردانی", icon: ClipboardCheck, roles: ["store"], featured: true },
-  { to: "/panel/erp/customers", label: "مشتریان", short: "مشتریان", icon: UserRound, roles: ["store"], featured: true },
-  { to: "/panel/erp/coupons", label: "کد تخفیف", icon: Ticket, roles: ["store"], featured: true },
-  { to: "/panel/erp/insights", label: "تحلیل و گزارش‌های مدیریتی", icon: LineChart, roles: ["store"], featured: true },
-  { to: "/panel/erp/expenses", label: "هزینه‌ها", icon: ClipboardList, roles: ["store"], featured: true },
-  { to: "/panel/erp/reports", label: "گزارش سود و فروش", icon: BarChart3, roles: ["store"], featured: true },
-  { to: "/panel/erp/invoices", label: "فاکتورهای فروش", icon: FileSpreadsheet, roles: ["store"], featured: true },
+  { to: "/panel/orders", label: "سفارش‌ها", icon: ShoppingCart, roles: [...M, "store"], mobile: true, section: "orders", units: ["sales", "warehouse", "accounting"] },
+  { to: "/panel/erp", label: "داشبورد مالی و انبار", short: "مالی", icon: Calculator, units: ["accounting"], roles: ["store"], featured: true, end: true, mobile: true },
+  { to: "/panel/erp/inventory", label: "موجودی انبار", short: "انبار", icon: Boxes, units: ["purchasing", "warehouse", "sales", "accounting"], roles: ["store"], featured: true },
+  { to: "/panel/erp/products", label: "تعریف کالا", short: "کالاها", icon: Package, roles: ["store"], featured: true, units: ["purchasing"], mobile: true },
+  { to: "/panel/erp/purchases", label: "خرید و تامین‌کنندگان", icon: Truck, units: ["purchasing", "accounting"], roles: ["store"], featured: true },
+  { to: "/panel/erp/stocktake", label: "پیشنهاد خرید و انبارگردانی", icon: ClipboardCheck, units: ["purchasing", "warehouse"], roles: ["store"], featured: true },
+  { to: "/panel/erp/customers", label: "مشتریان", short: "مشتریان", icon: UserRound, units: ["sales"], roles: ["store"], featured: true },
+  { to: "/panel/erp/coupons", label: "کد تخفیف", icon: Ticket, units: ["sales"], roles: ["store"], featured: true },
+  { to: "/panel/erp/insights", label: "تحلیل و گزارش‌های مدیریتی", icon: LineChart, units: ["accounting"], roles: ["store"], featured: true },
+  { to: "/panel/erp/expenses", label: "هزینه‌ها", icon: ClipboardList, units: ["accounting"], roles: ["store"], featured: true },
+  { to: "/panel/erp/reports", label: "گزارش سود و فروش", icon: BarChart3, units: ["accounting"], roles: ["store"], featured: true },
+  { to: "/panel/erp/invoices", label: "فاکتورهای فروش", icon: FileSpreadsheet, units: ["sales", "accounting"], roles: ["store"], featured: true },
+  { to: "/panel/erp/finance-review", label: "بررسی مالی فاکتورها", icon: ShieldCheck, roles: ["store"], featured: true, units: ["accounting"] },
+  { to: "/panel/erp/expiry", label: "تاریخ انقضا", icon: CalendarClock, roles: ["store"], featured: true, units: ["purchasing", "warehouse", "accounting"] },
+  { to: "/panel/erp/staff", label: "واحدها و کارکنان", icon: UsersRound, roles: ["store"], featured: true, units: ALL_UNITS },
   { to: "/panel/erp/settings", label: "تنظیمات مالی و درگاه", icon: SlidersHorizontal, roles: ["store"], featured: true },
-  { to: "/panel/couriers", label: "مدیریت پیک", short: "پیک‌ها", icon: Bike, roles: ["store"], mobile: true },
-  { to: "/panel/my-shop", label: "فروشگاه اینترنتی من", icon: ShoppingBag, roles: ["store"], mobile: true },
-  { to: "/panel/specials", label: "تخفیفات ویژه", short: "تخفیفات", icon: BadgePercent, roles: ["store"], mobile: true },
+  { to: "/panel/couriers", label: "مدیریت پیک", short: "پیک‌ها", icon: Bike, units: ["warehouse", "accounting"], roles: ["store"], mobile: true },
+  { to: "/panel/my-shop", label: "فروشگاه اینترنتی من", icon: ShoppingBag, units: ["sales"], roles: ["store"], mobile: true },
+  { to: "/panel/specials", label: "تخفیفات ویژه", short: "تخفیفات", icon: BadgePercent, units: ["sales"], roles: ["store"], mobile: true },
   { to: "/panel/complaints", label: "شکایات", icon: MessageSquareWarning, roles: [...M, "store"], mobile: true, section: "complaints" },
   { to: "/panel/quotas", label: "سهمیه‌ها", icon: Truck, roles: ["union", "store"], section: "quotas" },
   { to: "/panel/allocations", label: "تخصیص و توزیع", icon: Boxes, roles: M, section: "quotas" },
@@ -87,7 +97,8 @@ export default function PanelLayout() {
     (role === "admin" || i.roles.includes(role)) &&
     (!i.section || access.unionSection(i.section)) &&
     (!i.reports || i.reports.some(access.samtReport)) &&
-    (!i.featured || !!user!.store?.is_featured),
+    (!i.featured || !!user!.store?.is_featured) &&
+    (!isStaff(user) || (!!i.units && i.units.includes(unitOf(user)!))),
   );
   const notif = useQuery({ queryKey: ["notifications-count"], queryFn: () => api.get<{ unread: number }>("/notifications/", { is_read: false, page_size: 1 }), refetchInterval: 60_000 });
   const pendingStores = useQuery({

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import DateInput from "../../../components/JalaliDate";
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { BarsChart } from "../../../components/charts";
-import { Button, Card, ErrorBox, Field, Input, Loading, PageHeader, Segmented } from "../../../components/ui";
+import { Button, Card, ErrorBox, Field, Loading, PageHeader, Segmented } from "../../../components/ui";
 import { api, download } from "../../../lib/api";
 import { isoDaysAgo, todayIso } from "../../../lib/erp";
 import { num, toman } from "../../../lib/format";
@@ -37,8 +38,8 @@ export default function Reports() {
       <Segmented value={preset} onChange={pick} options={[{ value: "7", label: "۷ روز" }, { value: "30", label: "۳۰ روز" }, { value: "90", label: "۹۰ روز" }, { value: "custom", label: "بازه دلخواه" }]} />
       {preset === "custom" && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="از"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} dir="ltr" /></Field>
-          <Field label="تا"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} dir="ltr" /></Field>
+          <Field label="از"><DateInput value={from} onChange={(v) => setFrom(v)} /></Field>
+          <Field label="تا"><DateInput value={to} onChange={(v) => setTo(v)} /></Field>
         </div>
       )}
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : t && (<>

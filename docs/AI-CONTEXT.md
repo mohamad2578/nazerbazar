@@ -69,12 +69,15 @@ cd frontend && npx tsc -b && npm run build               # تایپ‌چک + س�
 | `erp.py` | مدل‌های انبار/حسابداری: `StoreSettings`، `Supplier`، `StockMovement`، `PurchaseInvoice`، `SupplierPayment`، `Expense`، `CourierSettlement` |
 | `inventory.py` | **تنها راه تغییر موجودی**: `record`، `adjust`، `create_purchase` (میانگین موزون با حمل و تخفیف)، شماره فاکتور |
 | `erp_reports.py` | گزارش سود و زیان، موجودی، بدهی تامین‌کنندگان، حساب پیک، داشبورد |
-| `erp_api.py` | API انبار و حسابداری (فقط مالک فروشگاه ویژه: `featured_store()`)، خروجی CSV |
+| `erp_api.py` | API انبار و حسابداری (مدیر و واحدهای فروشگاه ویژه: `featured_store(request, perm)`)، خروجی CSV |
 | `erp.py` (ادامه) | `Coupon` (کد تخفیف) و `CustomerNote` (یادداشت/برچسب مشتری)؛ فیلدهای `coupon/coupon_code/coupon_discount` روی `Order` |
 | `coupons.py` | منطق کد تخفیف: `apply()` (اعتبارسنجی + محاسبه؛ در `place_order` با قفل ردیف)، `cart_goods()` برای پیش‌نمایش. تخفیف روی کالاهای پس از تخفیف بسته، **پیش از مالیات و ارسال**؛ شمارش استفاده از سفارش‌های غیرلغو (لغو، کد را آزاد می‌کند) |
 | `erp_crm.py` | مشتریان: بخش‌بندی vip/loyal/new/active/at_risk/lost (تعریف در docstring)، جزئیات، فهرست بازگشت |
 | `erp_analytics.py` | تحلیل‌ها: مقایسه دوره، ساعت/روز، دسته، لغو، ABC، کالای راکد، پیشنهاد خرید، مالیات، سررسید بدهی (FIFO)، عملکرد پیک، انبارگردانی |
 | `erp_insights_api.py` | API همه‌ی موارد بالا + CRUD کد تخفیف + `coupon_check` (پیش‌نمایش مشتری). مسیرها: `erp/customers/…`، `erp/coupons/`، `erp/insights/…`، `erp/reorder/`، `erp/stocktake/` |
+| `staff.py` + `staff_api.py` | **واحدهای فروشگاه ویژه**: مدیر (مالک) + چهار واحد خرید/انبار/فروش/حسابداری، هر کدام سرپرست و کارمند (`StoreStaff` در `erp.py`، نقش کاربر همان `store`). همه‌ی دسترسی‌ها در دیکشنری `PERMS` (یک‌جا بازبینی شود)؛ بررسی با `staff.require/can/perm_class/gate`؛ `store_of(user)` (در `core/scoping.py`) به‌جای `user.stores.first()` برای مالک **یا** عضو. مدیریت اعضا: `erp/staff/`، میزکار: `erp/workbench/`، انقضا: `erp/expiry/` |
+| `order_documents.py` | سه سند هر خرید: `orders/<id>/documents/?kind=customer\|finance\|warehouse` (برگ انبار بدون قیمت؛ نسخه مالی با قیمت خرید/سود فقط برای `cost.view`) و بررسی مالی `orders/<id>/finance-review/` |
+| `erp_expiry.py` | مانده‌ی هر خرید (lot) با FEFO برآوردی از روی موجودی فعلی؛ گزارش منقضی/نزدیک انقضا |
 
 ### جریان سفارش
 
@@ -156,3 +159,17 @@ Capacitor وب را از `https://nazer724.ir` بارگذاری می‌کند (�
 - **مدل/ستون جدید:** `makemigrations` (فقط افزایشی با `default`)، `makemigrations --check` تمیز باشد.
 - **صفحه پنل جدید:** فایل در `pages/panel/`، `lazy` + `Route` در `App.tsx`، آیتم `NAV` در `PanelLayout.tsx`، `tsc -b` و `npm run build` سبز.
 - **متغیر محیطی جدید:** در `config/settings.py`، `.env.example` و جدول بخش ۷ همین فایل.
+
+## واحدهای فروشگاه ویژه (قواعد و دام‌ها)
+
+- **سه قیمت هر کالا**: قیمت خرید (`cost_price`، از فاکتور خرید؛ فقط مدیر/خرید/حسابداری)، قیمت مصرف‌کننده (`old_price`) و قیمت فروش (`price`) را فقط **فروش** می‌گذارد. خرید کالا را با `price=0` و مخفی (`is_active=False`) تعریف می‌کند؛ کالای قیمت‌صفر فعال نمی‌شود. قیمت خرید در هیچ پاسخ API برای فروش/انبار نیست (سریالایزر کالا، موجودی، حرکت‌ها، پیشنهاد خرید، CSV همه ماسک می‌شوند).
+- **گردش سفارش**: پرداخت → اعلان واحد فروش (+مدیر) → فروش `confirmed` را می‌زند (`approved_by/at`) → اعلان انبار → انبار `preparing/ready/out_for_delivery` و سپردن به پیک → تحویل → اعلان مالی برای بررسی (`finance_checked_*`). گیت واحدها در `order_services.change_order_status` با `staff.check_transition`؛ لغو فقط سرپرست فروش یا مدیر. انبار سفارش `new` را نمی‌بیند و قیمت/مبلغ سفارش برایش `null` است.
+- **سه سند**: فاکتور مشتری، نسخه مالی، برگ انبار؛ چاپ در `lib/erp.ts` (`printWarehouseSlip`, `printFinanceCopy`).
+- **انقضا**: `PurchaseItem.expiry_date/batch_no/brand/company/pack_label/pack_size`؛ فقط مهاجرت افزایشی. مانده‌ی هر lot برآورد است (موجودی فعلی از آخرین انقضاها پر می‌شود).
+- **اعضا**: کاربر با نقش `store` + رکورد `StoreStaff`؛ هر کاربر حداکثر یک فروشگاه؛ هر واحد حداکثر یک سرپرست فعال (قید یکتایی شرطی). قطع دسترسی کاربر بی‌فروشگاه را به `citizen` برمی‌گرداند. در آزمون، `user.store_staff` روی آبجکت کاربر کش می‌شود؛ بعد از تغییر عضویت کاربر را دوباره از DB بخوانید.
+- فرانت: `lib/units.ts` (`unitOf/inUnits/canSeeCost`)، آیتم‌های `NAV` با `units: [...]` (کارکنان فقط آیتم‌هایی را می‌بینند که واحدشان در آن هست؛ مدیر همه). کارکنان از `/panel/erp/workbench` شروع می‌کنند.
+- **تعریف کالا و انتشار**: خرید کالا را با قیمت ۰، `stock=0` و `is_active=False` می‌سازد؛ انتشار در سایت انتخاب جداگانه‌ی فروش است (قیمت‌گذاری خودکار منتشر نمی‌کند). ورودی multipart: فیلدی که کلاینت نفرستاده در `_check_unit_fields` از `validated_data` حذف می‌شود (DRF چک‌باکس ارسال‌نشده را False می‌کند).
+- **ابطال فاکتور خرید** (`inventory.void_purchase`، `POST erp/purchases/<id>/void/`، فقط سرپرست خرید/مدیر): موجودی و میانگین قیمت برمی‌گردد، `total/tax/...` صفر و `original_total` نگه داشته می‌شود (گزارش‌ها خودکار درست می‌شوند)؛ اقلام فاکتور باطل از گزارش انقضا و آخرین تامین‌کننده بیرون است؛ پرداخت‌ها می‌مانند. اگر بخشی فروخته شده باشد ابطال رد می‌شود. مهاجرت 0011 افزایشی است.
+- هشدارها: صفر شدن موجودی (حتی بدون `min_stock`) به خرید/انبار/فروش؛ تعریف کالا یا خرید کالای بی‌قیمت → اعلان فروش؛ ذخیره‌ی قیمت فروش `below_cost` برمی‌گرداند (بدون افشای قیمت خرید).
+- آزمون‌ها: `apps/core/test_staff_units.py`. داده‌ی نمایشی: `seed_featured_demo --yes` (کارکنان 09120008001..5، رمز demo12345).
+

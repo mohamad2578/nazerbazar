@@ -11,12 +11,13 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.models import Role, notify
 from apps.core.permissions import role_permission
+from apps.core.scoping import store_of
 from apps.core.views import ScopedModelViewSet
 from apps.orgs.models import Store, stores_in_county
 
@@ -63,16 +64,31 @@ class ShopProductSerializer(serializers.ModelSerializer):
         # موجودی دقیق انبار فقط برای صاحب فروشگاه و مسئولان است؛ مشتری فقط «ناموجود» را می‌بیند
         user = getattr(self.context.get("request"), "user", None)
         # (مسئولان سطح‌های بالاتر فقط مشخصات عمومی و وضعیت تایید را می‌بینند، نه موجودی و قیمت تمام‌شده)
-        staff = bool(user and user.is_authenticated and (user.role == Role.ADMIN or instance.store.owner_id == user.pk))
-        if not staff:
+        from . import staff as units
+
+        is_admin = bool(user and user.is_authenticated and user.role == Role.ADMIN)
+        member = bool(user and user.is_authenticated and units.unit_of(user, instance.store))
+        if not (is_admin or member):
             for k in ("stock", "cost_price", "min_stock", "shelf"):
                 data.pop(k, None)
+        elif not is_admin and not units.can(user, "cost.view", instance.store):
+            data.pop("cost_price", None)        # قیمت خرید فقط برای مدیر، واحد خرید و حسابداری
         return data
 
     def validate_price(self, v):
+        request = self.context.get("request")
+        if v == 0 and request and self._unit(request) == "purchasing":
+            return v        # واحد خرید کالا را بدون قیمت تعریف می‌کند؛ قیمت فروش را واحد فروش می‌گذارد
         if v < 1000:
             raise serializers.ValidationError("قیمت باید دست‌کم ۱٬۰۰۰ ریال (۱۰۰ تومان) باشد.")
         return v
+
+    @staticmethod
+    def _unit(request):
+        from . import staff as units
+
+        user = request.user
+        return units.unit_of(user) if user and user.is_authenticated else None
 
     def validate_per_user_limit(self, v):
         if v is not None and v < 1:
@@ -80,6 +96,9 @@ class ShopProductSerializer(serializers.ModelSerializer):
         return v
 
     def validate(self, attrs):
+        price = attrs.get("price", getattr(self.instance, "price", None))
+        if price == 0 and attrs.get("is_active", getattr(self.instance, "is_active", False)):
+            raise serializers.ValidationError({"price": "کالا تا وقتی واحد فروش قیمت نگذاشته فعال نمی‌شود."})
         special = attrs.get("is_special", getattr(self.instance, "is_special", False))
         if special:
             price = attrs.get("price", getattr(self.instance, "price", None))
@@ -111,28 +130,75 @@ class MyShopProductViewSet(ScopedModelViewSet):
     search_fields = ["name", "brand", "description"]
 
     def _my_store(self) -> Store:
-        store = self.request.user.stores.first()
+        store = store_of(self.request.user)
         if not store:
             raise ValidationError({"detail": "ابتدا فروشگاه خود را ثبت کنید."})
         if store.status != Store.Status.ACTIVE:
             raise ValidationError({"detail": "فروشگاه شما هنوز فعال نشده است."})
         return store
 
+    # فیلدهایی که هر واحد در فروشگاه ویژه می‌تواند بنویسد (مدیر: همه). خرید قیمت نمی‌گذارد و فروش موجودی/قفسه را دست نمی‌زند.
+    UNIT_FIELDS = {
+        "purchasing": {"category", "name", "description", "image", "unit", "brand", "sku", "min_stock", "shelf", "stock", "per_user_limit"},
+        "sales": {"category", "name", "description", "image", "unit", "price", "old_price", "is_available", "is_active", "is_special",
+                  "order", "per_user_limit"},
+    }
+
+    def _check_unit_fields(self, store, serializer, creating: bool):
+        from . import staff
+
+        if not store.is_featured:
+            return
+        # فرم‌های multipart: DRF چک‌باکس‌های ارسال‌نشده را False می‌کند؛ فیلدی که کلاینت نفرستاده نباید ذخیره یا بررسی شود
+        data = self.request.data
+        for key in [k for k in serializer.validated_data if k not in data]:
+            serializer.validated_data.pop(key)
+        unit = staff.unit_of(self.request.user, store)
+        if unit == staff.MANAGER:
+            return
+        allowed = self.UNIT_FIELDS.get(unit)
+        if not allowed:
+            raise PermissionDenied("ثبت و ویرایش کالا با واحد خرید، واحد فروش یا مدیر فروشگاه است.")
+        extra = set(serializer.validated_data) - allowed
+        if unit == "purchasing" and creating and serializer.validated_data.get("price") == 0:
+            extra.discard("price")        # «بدون قیمت» یعنی قیمت‌گذاری با واحد فروش
+        if extra:
+            raise PermissionDenied("ویرایش این فیلدها در حوزه‌ی واحد شما نیست: " + "، ".join(sorted(extra)))
+        if unit == "purchasing" and creating:
+            serializer.validated_data["is_active"] = False        # تا قیمت‌گذاری واحد فروش پنهان می‌ماند
+            serializer.validated_data.setdefault("price", 0)
+
+    def perform_destroy(self, instance):
+        from . import staff
+
+        if instance.store.is_featured and staff.unit_of(self.request.user, instance.store) != staff.MANAGER:
+            raise PermissionDenied("حذف کالا فقط با مدیر فروشگاه است.")
+        super().perform_destroy(instance)
+
     def perform_create(self, serializer):
         store = self._my_store()
+        self._check_unit_fields(store, serializer, True)
         # فروشگاه ویژه بدون تایید صمت عرضه می‌کند
         status = ShopProduct.Status.APPROVED if store.is_featured else ShopProduct.Status.PENDING
         # در فروشگاه ویژه موجودی اولیه به‌صورت «موجودی اولیه» در دفتر انبار ثبت می‌شود
         opening = serializer.validated_data.pop("stock", None) if store.is_featured else None
+        if store.is_featured and opening == 0:
+            serializer.validated_data["stock"] = 0        # «۰» یعنی ناموجود، نه نامحدود
         product = self._save_in_scope(serializer, store=store, status=status)
         if opening:
             inventory.record(product.pk, opening, inventory.Kind.OPENING, note="موجودی اولیه", by=self.request.user)
             product.refresh_from_db()
         if not store.is_featured:
             self._notify_reviewers(product, "محصول جدید در انتظار تایید")
+        elif not product.price:
+            from . import staff
+
+            staff.notify_units(store, ["sales"], "کالای جدید برای قیمت‌گذاری", f"«{product.name}» تعریف شد؛ قیمت‌گذاری و انتشار در سایت با شماست.",
+                               "/panel/erp/inventory?status=unpriced", include_manager=False)
 
     def perform_update(self, serializer):
         serializer.validated_data.pop("store", None)
+        self._check_unit_fields(serializer.instance.store, serializer, False)
         # ویرایش نام یا قیمت، محصول را دوباره به صف تایید کارشناس صمت می‌برد
         instance = serializer.instance
         changed = any(
@@ -215,7 +281,7 @@ def public_shop_products(request):
 @permission_classes([IsAuthenticated])
 def my_shop_summary(request):
     """خلاصه وضعیت فروشگاه اینترنتی برای داشبورد فروشگاه."""
-    store = request.user.stores.first()
+    store = store_of(request.user)
     if not store:
         return Response({"total": 0, "available": 0, "hidden": 0})
     qs = store.shop_products.all()
@@ -438,8 +504,14 @@ class ShopBundleViewSet(ScopedModelViewSet):
     write_roles = ("store",)
     pagination_class = None
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        from . import staff
+
+        staff.gate(request, read=("catalog.read",), write=("catalog.pricing",))        # بسته‌های تخفیفی را واحد فروش می‌سازد
+
     def _store(self):
-        store = self.request.user.stores.first()
+        store = store_of(self.request.user)
         if not store or store.status != Store.Status.ACTIVE:
             raise ValidationError({"detail": "فروشگاه فعالی برای شما ثبت نشده است."})
         return store

@@ -3,6 +3,8 @@ import { Bike, MapPin, PackageCheck, Phone, Plus, Send, UserX } from "lucide-rea
 import { useState } from "react";
 import { Badge, Button, Card, cx, Empty, Field, Input, Loading, PageHeader, PriceInput, Select, Sheet, useToast } from "../../components/ui";
 import { api, fieldErrors, type Page } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { inUnits } from "../../lib/units";
 import { toIntRial } from "../../lib/erp";
 import { ago, dateTime, num, telLink, toman, toToman } from "../../lib/format";
 import { ORDER_TONE, type OrderT } from "../../lib/orders";
@@ -14,6 +16,9 @@ type CourierT = {
 
 /** مدیریت پیک‌های فروشگاه + ارسال لیست سفارش‌های ارسالی به پیک. */
 export default function Couriers() {
+  const { user } = useAuth();
+  const canManage = inUnits(user, ["warehouse"]);        // تعریف پیک و سپردن سفارش: انبار
+  const canSettle = inUnits(user, ["accounting"]);       // تسویه نقد و کارمزد: مالی
   const qc = useQueryClient();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -53,7 +58,7 @@ export default function Couriers() {
       <PageHeader
         title="مدیریت پیک"
         subtitle="پیک‌های فروشگاه را تعریف کنید و لیست سفارش‌های ارسالی را برایشان بفرستید؛ پیک با اپلیکیشن پیک (همین شماره موبایل) سفارش‌ها را می‌بیند."
-        actions={<Button size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>پیک جدید</Button>}
+        actions={canManage && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>پیک جدید</Button>}
       />
 
       <section className="space-y-2">
@@ -69,10 +74,10 @@ export default function Couriers() {
                     <div className="flex items-center gap-1.5 font-medium"><Bike className="size-4 text-brand" /> {c.name || "—"} {!c.is_active ? <Badge>غیرفعال</Badge> : c.is_online ? <Badge tone="ok">آنلاین</Badge> : <Badge tone="warn">آفلاین</Badge>}</div>
                     <a href={telLink(c.mobile)} className="mt-0.5 inline-flex items-center gap-1 text-xs text-brand" dir="ltr"><Phone className="size-3" /> {c.mobile}</a>
                   </div>
-                  <Button size="sm" variant="ghost" className="text-danger" icon={<UserX className="size-4" />} loading={toggle.isPending}
+                  {canManage && <Button size="sm" variant="ghost" className="text-danger" icon={<UserX className="size-4" />} loading={toggle.isPending}
                     onClick={() => (c.is_active ? confirm(`«${c.name || c.mobile}» غیرفعال شود؟ سفارش‌های تحویل‌نگرفته‌اش بدون پیک می‌ماند.`) : true) && toggle.mutate(c)}>
                     {c.is_active ? "غیرفعال‌سازی" : "فعال‌سازی"}
-                  </Button>
+                  </Button>}
                 </div>
                 <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
                   <Stat label="در انتظار تحویل" value={c.to_deliver} tone="warn" />
@@ -107,14 +112,14 @@ export default function Couriers() {
               const locked = o.status === "out_for_delivery";
               return (
                 <Card key={o.id} className={cx("flex items-start gap-3 p-3", picked.includes(o.id) && "border-brand bg-brand-soft/40")}>
-                  <input type="checkbox" className="mt-1.5 size-5 shrink-0" disabled={locked} checked={picked.includes(o.id)} onChange={() => flip(o.id)} />
+                  <input type="checkbox" className="mt-1.5 size-5 shrink-0" disabled={locked || !canManage} checked={picked.includes(o.id)} onChange={() => flip(o.id)} />
                   <div className="min-w-0 flex-1 text-sm">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium" dir="ltr">{o.code}</span>
                       <Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge>
                       {o.courier_name ? <Badge tone="brand"><Bike className="ml-1 inline size-3" />{o.courier_name}</Badge> : <Badge tone="warn">بدون پیک</Badge>}
                     </div>
-                    <div className="mt-1 text-muted">{o.customer_name} · {toman(o.total)} · {o.payment_method_display}</div>
+                    <div className="mt-1 text-muted">{o.customer_name} · {o.total != null && `${toman(o.total)} · `}{o.payment_method_display}</div>
                     <div className="mt-0.5 flex items-start gap-1 text-xs text-muted"><MapPin className="mt-0.5 size-3.5 shrink-0" /> {o.address}</div>
                     <div className="mt-0.5 text-[11px] text-muted">{ago(o.created_at)}</div>
                   </div>
@@ -137,7 +142,7 @@ export default function Couriers() {
         )}
       </section>
 
-      {account && <AccountSheet courier={account} onClose={() => setAccount(null)} onChanged={refresh} />}
+      {account && <AccountSheet courier={account} canManage={canManage} canSettle={canSettle} onClose={() => setAccount(null)} onChanged={refresh} />}
       {adding && <CourierForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); refresh(); }} />}
     </div>
   );
@@ -184,7 +189,7 @@ type Ledger = {
 };
 
 /** حساب پیک: وجه نقد دردست، کارمزد پرداخت‌نشده، ثبت تسویه و تاریخچه تحویل‌ها. */
-function AccountSheet({ courier, onClose, onChanged }: { courier: CourierT; onClose: () => void; onChanged: () => void }) {
+function AccountSheet({ courier, canManage, canSettle, onClose, onChanged }: { courier: CourierT; canManage: boolean; canSettle: boolean; onClose: () => void; onChanged: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["courier-ledger", courier.id], queryFn: () => api.get<Ledger>(`/couriers/${courier.id}/ledger/`) });
@@ -215,9 +220,13 @@ function AccountSheet({ courier, onClose, onChanged }: { courier: CourierT; onCl
           <div className="rounded-xl bg-warn-soft p-2.5 text-warn"><div className="text-xs">کارمزد معوق</div><b className="tabular">{toman(l.fee_due, false)}</b></div>
         </div>
 
+        {canManage && <>
         <h3 className="mb-2 mt-5 text-sm font-semibold">کارمزد هر تحویل</h3>
         <div className="flex gap-2"><div className="flex-1"><PriceInput value={fee} onChange={setFee} /></div><Button loading={saveFee.isPending} onClick={() => saveFee.mutate()}>ذخیره</Button></div>
         <p className="mt-1 text-xs text-muted">برای تحویل‌های بعدی اعمال می‌شود؛ تحویل‌های قبلی با کارمزد همان زمان می‌مانند.</p>
+        </>}
+
+        {canSettle && <>
 
         <h3 className="mb-2 mt-5 text-sm font-semibold">ثبت تسویه</h3>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -231,6 +240,7 @@ function AccountSheet({ courier, onClose, onChanged }: { courier: CourierT; onCl
           <Button variant="ghost" disabled={max <= 0} onClick={() => setAmount(String(toToman(max)))}>کل مانده</Button>
         </div>
         {settle.error && !Object.keys(err).length && <p className="mt-2 text-sm text-danger">{(settle.error as Error).message}</p>}
+        </>}
 
         {!!l.settlements.length && (<>
           <h3 className="mb-2 mt-5 text-sm font-semibold">تسویه‌های قبلی</h3>

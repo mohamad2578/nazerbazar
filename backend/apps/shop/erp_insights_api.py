@@ -10,7 +10,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -18,17 +18,18 @@ from apps.orgs.models import Store
 
 from . import coupons, erp_analytics, erp_crm, erp_reports
 from .erp import Coupon, CustomerNote
-from .erp_api import MAX_QTY, FeaturedOwner, _int, _SafeWriter, featured_store
+from . import staff
+from .erp_api import MAX_QTY, _hide_cost, _int, _SafeWriter, featured_store
 from .orders import Order
 
-PERM = [IsAuthenticated, FeaturedOwner]
+PERM = [IsAuthenticated]
 
 
 # ───────────────────────── مشتریان ─────────────────────────
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("crm")])
 def customers_list(request):
     """فهرست مشتریان فروشگاه با بخش‌بندی؛ ?q= ?segment= ?sort=spent|orders|last|first ?limit= ?offset="""
     store = featured_store(request)
@@ -43,7 +44,7 @@ def customers_list(request):
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("crm")])
 def customer_detail(request, pk):
     data = erp_crm.customer_detail(featured_store(request), pk)
     if not data:
@@ -52,7 +53,7 @@ def customer_detail(request, pk):
 
 
 @api_view(["PUT"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("crm")])
 def customer_note(request, pk):
     """یادداشت و برچسب‌ها (حداکثر ۸ برچسب) برای مشتری‌ای که از این فروشگاه خرید کرده است."""
     store = featured_store(request)
@@ -69,7 +70,7 @@ def customer_note(request, pk):
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("crm")])
 def winback_list(request):
     """مشتریانی که مدتی خرید نکرده‌اند (پیش‌فرض ۴۵ روز) برای یادآوری و ارسال کد تخفیف."""
     days = _int(request.query_params.get("days"), "days", default=45, minimum=1, maximum=720)
@@ -124,7 +125,7 @@ class CouponViewSet(viewsets.ModelViewSet):
     """کدهای تخفیف فروشگاه؛ حذف فقط وقتی هنوز استفاده نشده، وگرنه غیرفعال کنید."""
 
     serializer_class = CouponSerializer
-    permission_classes = PERM
+    permission_classes = [IsAuthenticated, staff.perm_class("coupons")]
     pagination_class = None
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
@@ -165,49 +166,53 @@ def _range(request):
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("insights")])
 def insights_overview(request):
     start, end = _range(request)
     return Response(erp_analytics.overview(featured_store(request), start, end))
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("insights")])
 def insights_products(request):
     start, end = _range(request)
     return Response(erp_analytics.products_analysis(featured_store(request), start, end))
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("insights")])
 def insights_tax(request):
     start, end = _range(request)
     return Response(erp_analytics.tax_report(featured_store(request), start, end))
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("insights")])
 def insights_aging(request):
     return Response(erp_analytics.supplier_aging(featured_store(request)))
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("insights")])
 def insights_couriers(request):
     start, end = _range(request)
     return Response({"results": erp_analytics.courier_performance(featured_store(request), start, end)})
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("stocktake", "insights")])
 def reorder_view(request):
     days = _int(request.query_params.get("days"), "days", default=30, minimum=7, maximum=180)
     rows = erp_analytics.reorder_suggestions(featured_store(request), days)
+    if _hide_cost(request):
+        for r in rows:
+            r["unit_cost"] = r["estimate"] = None
+        return Response({"results": rows, "estimate": None})
     return Response({"results": rows, "estimate": sum(r["estimate"] for r in rows)})
 
 
 @api_view(["POST"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("stocktake")])
 def stocktake_view(request):
     """انبارگردانی: {counts: [{product, counted}], note} — اختلاف‌ها به‌صورت حرکت «تعدیل» در دفتر انبار ثبت می‌شود."""
     d = request.data if isinstance(request.data, dict) else {}
@@ -223,14 +228,17 @@ def stocktake_view(request):
         counts.append({"product": _int(r.get("product"), "product", default=None, maximum=2**31 - 1),
                        "counted": _int(r.get("counted"), "counted", default=None, maximum=MAX_QTY)})
     store = featured_store(request)
+    if staff.unit_of(request.user, store) != staff.MANAGER and not staff.is_head(request.user):
+        raise PermissionDenied("انبارگردانی را فقط سرپرست واحد یا مدیر فروشگاه ثبت می‌کند.")
     return Response(erp_analytics.stocktake(store, counts, by=request.user, note=str(d.get("note") or "")))
 
 
 @api_view(["GET"])
-@permission_classes(PERM)
+@permission_classes([IsAuthenticated, staff.perm_class("crm", "insights", "stocktake")])
 def export_insights(request, name):
     """خروجی CSV: customers | reorder | products | aging"""
-    store = featured_store(request)
+    need = {"customers": "crm", "reorder": "stocktake", "products": "insights", "aging": "insights"}.get(name)
+    store = featured_store(request, need) if need else featured_store(request)
     start, end = _range(request)
     out = HttpResponse(content_type="text/csv; charset=utf-8")
     out["Content-Disposition"] = f'attachment; filename="{name}-{start}-{end}.csv"'
@@ -245,8 +253,8 @@ def export_insights(request, name):
     elif name == "reorder":
         w.writerow(["کالا", "موجودی", "حد سفارش", "فروش ۳۰ روز", "پوشش (روز)", "مقدار پیشنهادی", "قیمت واحد", "برآورد (ریال)", "تامین‌کننده قبلی"])
         for r in erp_analytics.reorder_suggestions(store):
-            w.writerow([r["name"], r["stock"], r["min_stock"], r["sold_30d"], r["cover_days"], r["suggested_qty"], r["unit_cost"],
-                        r["estimate"], r["supplier_name"]])
+            w.writerow([r["name"], r["stock"], r["min_stock"], r["sold_30d"], r["cover_days"], r["suggested_qty"],
+                        "" if _hide_cost(request) else r["unit_cost"], "" if _hide_cost(request) else r["estimate"], r["supplier_name"]])
     elif name == "products":
         w.writerow(["کالا", "تعداد", "درآمد", "بهای تمام‌شده", "سود", "حاشیه ٪", "سهم ٪", "ABC"])
         for r in erp_analytics.products_analysis(store, start, end)["items"]:

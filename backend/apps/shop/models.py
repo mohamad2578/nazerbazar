@@ -122,6 +122,6 @@ class ShopProduct(TimeStamped):
 from .commerce import Courier, Payment, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletTx  # noqa: E402,F401
 from .erp import (  # noqa: E402,F401
     Coupon, CourierSettlement, CustomerNote, Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
-    SupplierPayment,
+    StoreStaff, SupplierPayment,
 )
 from .orders import Order, OrderEvent, OrderItem  # noqa: E402,F401  (ثبت مدل‌ها در اپ)

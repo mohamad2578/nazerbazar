@@ -11,6 +11,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.core.scoping import store_of
 from apps.core.views import ScopedModelViewSet
 
 from . import courier_services, erp_reports
@@ -61,6 +62,14 @@ class CourierViewSet(ScopedModelViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     pagination_class = None
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        from . import staff
+
+        # پیک: خواندن برای انبار/فروش/مالی؛ تعریف و ویرایش با انبار؛ تسویه با مالی
+        staff.gate(request, read=("couriers.manage", "orders.read"), write=("couriers.manage",),
+                   settle=("couriers.settle",), action=getattr(self, "action", "") or "")
+
     def get_queryset(self):
         today = timezone.localdate()
         return super().get_queryset().annotate(
@@ -72,7 +81,7 @@ class CourierViewSet(ScopedModelViewSet):
         )
 
     def _store(self):
-        store = self.request.user.stores.first()
+        store = store_of(self.request.user)
         if not store or store.status != "active":
             raise ValidationError({"detail": "فروشگاه فعالی برای شما ثبت نشده است."})
         return store
@@ -286,9 +295,13 @@ def courier_fail(request, pk):
 @permission_classes([IsAuthenticated])
 def assign_orders(request):
     """{courier: <id>, orders: [<id>, …]} — سفارش‌های ارسالی را به یک پیک می‌سپارد؛ courier=null پیک را برمی‌دارد."""
-    store = request.user.stores.first()
+    store = store_of(request.user)
     if request.user.role != "store" or not store:
         raise PermissionDenied("فقط مدیر فروشگاه می‌تواند سفارش را به پیک بسپارد.")
+    from . import staff
+
+    if store.is_featured and not staff.can(request.user, "couriers.manage", store):
+        raise PermissionDenied("سپردن سفارش به پیک با واحد انبار است.")
     raw = request.data.get("orders") or []
     try:
         ids = [int(i) for i in raw][:200] if isinstance(raw, list) else []

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import DateInput from "../../components/JalaliDate";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button, Card, DataTable, Empty, Field, Input, Loading, PageHeader, PriceInput, Select, Sheet, useToast } from "../../components/ui";
@@ -69,7 +70,7 @@ function ReportForm({ row, onClose }: { row: any; onClose: () => void }) {
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="کالا" error={err.commodity}><Select value={f.commodity ?? ""} onChange={(e) => setF({ ...f, commodity: e.target.value })}><option value="">—</option>{coms.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
         {user!.role === "admin" && <Field label="استان (خالی = ملی)"><Select value={f.province ?? ""} onChange={(e) => setF({ ...f, province: e.target.value })}><option value="">کل کشور</option>{provs.data?.results.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
-        <Field label="تاریخ دوره" error={err.period || err.non_field_errors}><Input type="date" value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })} dir="ltr" /></Field>
+        <Field label="تاریخ دوره" error={err.period || err.non_field_errors}><DateInput value={f.period} onChange={(v) => setF({ ...f, period: v })} /></Field>
       </div>
       <h3 className="mb-2 mt-5 text-sm font-semibold">جدول الف — نیاز و تامین</h3>
       <div className="grid gap-3 sm:grid-cols-3">

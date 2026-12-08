@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import DateInput from "../../../components/JalaliDate";
 import { Download, Plus, Receipt, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, PriceInput, Select, Sheet, Stat, useToast } from "../../../components/ui";
@@ -31,8 +32,8 @@ export default function Expenses() {
           <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>هزینه جدید</Button>
         </>} />
       <div className="grid gap-3 sm:grid-cols-4">
-        <Field label="از تاریخ"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} dir="ltr" /></Field>
-        <Field label="تا تاریخ"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} dir="ltr" /></Field>
+        <Field label="از تاریخ"><DateInput value={from} onChange={(v) => setFrom(v)} /></Field>
+        <Field label="تا تاریخ"><DateInput value={to} onChange={(v) => setTo(v)} /></Field>
         <Field label="دسته"><Select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">همه</option>{CATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Stat label="جمع هزینه‌ها" value={toman(q.data?.total ?? 0)} icon={<Receipt className="size-4" />} />
       </div>
@@ -62,7 +63,7 @@ function ExpenseForm({ onClose, onDone }: { onClose: () => void; onDone: () => v
       <div className="grid gap-4">
         <Field label="دسته"><Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{CATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="مبلغ" error={err.amount}><PriceInput value={f.amount} onChange={(v) => setF({ ...f, amount: v })} /></Field>
-        <Field label="تاریخ" error={err.date}><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} dir="ltr" /></Field>
+        <Field label="تاریخ" error={err.date}><DateInput value={f.date} onChange={(v) => setF({ ...f, date: v })} /></Field>
         <Field label="شرح"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="مثلا اجاره انبار آبان" /></Field>
       </div>
     </Sheet>

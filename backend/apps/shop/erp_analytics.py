@@ -133,11 +133,11 @@ def reorder_suggestions(store, cover_days: int = 30) -> list[dict]:
     sold = {pid: abs(q) for pid, q in StockMovement.objects.filter(store=store, kind=StockMovement.Kind.SALE, created_at__gte=since)
             .values_list("product").annotate(n=Sum("qty"))}
     last_supplier = {}
-    for pid, sid, sname in (PurchaseItem.objects.filter(invoice__store=store).order_by("invoice__date", "invoice_id")
+    for pid, sid, sname in (PurchaseItem.objects.filter(invoice__store=store, invoice__voided_at__isnull=True).order_by("invoice__date", "invoice_id")
                             .values_list("product", "invoice__supplier", "invoice__supplier__name")):
         last_supplier[pid] = (sid, sname)
     out = []
-    for p in ShopProduct.objects.filter(store=store, is_active=True, stock__isnull=False).order_by("name"):
+    for p in ShopProduct.objects.filter(store=store, stock__isnull=False).order_by("name"):
         daily = sold.get(p.pk, 0) / 30
         cover = round(p.stock / daily, 1) if daily else None
         need = ceil(daily * cover_days)

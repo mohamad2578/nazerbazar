@@ -16,7 +16,7 @@ export type Me = {
   union: number | null;
   scope_name: string;
   is_courier?: boolean;
-  store: null | { id: number; name: string; status: string; status_display: string; status_reason: string; union_name: string; is_featured?: boolean };
+  store: null | { id: number; name: string; status: string; status_display: string; status_reason: string; union_name: string; is_featured?: boolean; unit?: string; is_head?: boolean };
 };
 
 type Ctx = {

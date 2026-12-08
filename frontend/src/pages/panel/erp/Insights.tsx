@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import DateInput from "../../../components/JalaliDate";
 import { ArrowDownRight, ArrowUpRight, Download } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { BarsChart } from "../../../components/charts";
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, Segmented, Stat } from "../../../components/ui";
+import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, PageHeader, Segmented, Stat } from "../../../components/ui";
 import { api, download } from "../../../lib/api";
 import { isoDaysAgo, moneyCompact, todayIso } from "../../../lib/erp";
 import { date, num, toman } from "../../../lib/format";
@@ -51,7 +52,7 @@ export default function Insights() {
       <Segmented value={tab} onChange={setTab} options={[{ value: "overview", label: "نمای کلی" }, { value: "products", label: "کالاها" }, { value: "finance", label: "مالیات و بدهی" }, { value: "couriers", label: "پیک‌ها" }]} />
       {tab !== "finance" && (<>
         <Segmented value={preset} onChange={pick} options={[{ value: "7", label: "۷ روز" }, { value: "30", label: "۳۰ روز" }, { value: "90", label: "۹۰ روز" }, { value: "custom", label: "بازه دلخواه" }]} />
-        {preset === "custom" && <div className="grid gap-3 sm:grid-cols-2"><Field label="از"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} dir="ltr" /></Field><Field label="تا"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} dir="ltr" /></Field></div>}
+        {preset === "custom" && <div className="grid gap-3 sm:grid-cols-2"><Field label="از"><DateInput value={from} onChange={(v) => setFrom(v)} /></Field><Field label="تا"><DateInput value={to} onChange={(v) => setTo(v)} /></Field></div>}
       </>)}
       {tab === "overview" && <OverviewTab from={from} to={to} />}
       {tab === "products" && <ProductsTab from={from} to={to} />}
@@ -174,7 +175,7 @@ function FinanceTab() {
     <div className="space-y-4">
       <div>
         <div className="mb-2 text-sm font-semibold">مالیات بر ارزش افزوده</div>
-        <div className="mb-3 grid gap-3 sm:grid-cols-2"><Field label="از"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} dir="ltr" /></Field><Field label="تا"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} dir="ltr" /></Field></div>
+        <div className="mb-3 grid gap-3 sm:grid-cols-2"><Field label="از"><DateInput value={from} onChange={(v) => setFrom(v)} /></Field><Field label="تا"><DateInput value={to} onChange={(v) => setTo(v)} /></Field></div>
         {tax.isLoading ? <Loading /> : tax.error ? <ErrorBox error={tax.error} /> : tax.data && (
           <Card className="divide-y divide-line text-sm">
             <Row label="فروش مشمول مالیات (کالاها)" v={toman(tax.data.taxable_sales)} />

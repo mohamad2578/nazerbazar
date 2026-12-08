@@ -70,6 +70,12 @@ class Order(TimeStamped):
     coupon = models.ForeignKey("shop.Coupon", null=True, blank=True, on_delete=models.SET_NULL, related_name="orders")
     coupon_code = models.CharField("کد تخفیف", max_length=20, blank=True)
     coupon_discount = models.PositiveBigIntegerField("تخفیف کد (ریال)", default=0)
+    # گردش کار واحدها (فروشگاه ویژه): تایید واحد فروش و بررسی واحد مالی
+    approved_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField("زمان تایید واحد فروش", null=True, blank=True)
+    finance_checked_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    finance_checked_at = models.DateTimeField("زمان بررسی مالی", null=True, blank=True)
+    finance_note = models.CharField("یادداشت واحد مالی", max_length=300, blank=True)
 
     SCOPE = {
         "province": ("store__union__chamber__county__province", "store__covered_unions__chamber__county__province"),

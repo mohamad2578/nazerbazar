@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import DateInput from "../../components/JalaliDate";
 import { ArrowDown, ArrowUp, History, Search } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, Input, Loading, PageHeader, Select } from "../../components/ui";
@@ -49,8 +50,8 @@ export default function PriceLog() {
           <option value="rejected">رد شده</option>
         </Select>
         <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-1">
-          <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); reset(); }} dir="ltr" aria-label="از تاریخ" />
-          <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); reset(); }} dir="ltr" aria-label="تا تاریخ" />
+          <DateInput value={from} onChange={(v) => { setFrom(v); reset(); }} placeholder="از تاریخ" />
+          <DateInput value={to} onChange={(v) => { setTo(v); reset(); }} placeholder="تا تاریخ" />
         </div>
       </Card>
 

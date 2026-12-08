@@ -12,6 +12,7 @@ export type OrderT = {
   payment_method: string; payment_method_display: string; payment_status: string; payment_status_display: string;
   status: string; status_display: string; store_note: string; created_at: string; payment_url?: string;
   courier: number | null; courier_name: string; courier_mobile: string; assigned_at: string | null; delivered_at: string | null;
+  approved_at?: string | null; finance_checked_at?: string | null; finance_note?: string;
   items: OrderItemT[];
   events: { status_display: string; note: string; created_at: string }[];
 };

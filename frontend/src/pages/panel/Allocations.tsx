@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import DateInput from "../../components/JalaliDate";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, PriceInput, Select, Sheet, STATUS_TONE, Textarea, useToast } from "../../components/ui";
@@ -96,7 +97,7 @@ function CreateSheet({ onClose }: { onClose: () => void }) {
         <Field label="واحد"><Input value={f.unit} onChange={set("unit")} /></Field>
         <Field label="قیمت تخصیص (هر واحد)" error={err.allocation_price}><PriceInput value={f.allocation_price} onChange={(v) => setF({ ...f, allocation_price: v })} /></Field>
         <Field label="سقف قیمت مصرف‌کننده" error={err.consumer_price}><PriceInput value={f.consumer_price} onChange={(v) => setF({ ...f, consumer_price: v })} /></Field>
-        <Field label="تاریخ شروع (میلادی)" error={err.starts_on}><Input type="date" value={f.starts_on} onChange={set("starts_on")} dir="ltr" /></Field>
+        <Field label="تاریخ شروع" error={err.starts_on}><DateInput value={f.starts_on} onChange={(v) => set("starts_on")({ target: { value: v } })} /></Field>
         <Field label="توضیحات" className="sm:col-span-2"><Textarea value={f.note} onChange={set("note")} className="min-h-16" /></Field>
       </div>
     </Sheet>

@@ -125,7 +125,7 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         StockMovement.objects.filter(store=store, kind=StockMovement.Kind.SALE, created_at__gte=since)
         .values_list("product").annotate(n=Sum("qty"))
     )
-    qs = ShopProduct.objects.filter(store=store, is_active=True).order_by("name")
+    qs = ShopProduct.objects.filter(store=store).order_by("name")
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(sku__icontains=q) | Q(brand__icontains=q))
     rows = []
@@ -137,7 +137,7 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         rows.append({
             "id": p.pk, "name": p.name, "brand": p.brand, "sku": p.sku, "shelf": p.shelf, "image": p.image.url if p.image else None,
             "unit_display": p.get_unit_display(), "stock": p.stock, "min_stock": p.min_stock, "cost_price": p.cost_price,
-            "price": p.price, "value": stock * p.cost_price, "sale_value": stock * p.price, "status": st,
+            "price": p.price, "old_price": p.old_price, "is_active": p.is_active, "value": stock * p.cost_price, "sale_value": stock * p.price, "status": st,
             "sold_30d": abs(sold.get(p.pk, 0)),
             "margin": round((p.price - p.cost_price) / p.price * 100, 1) if p.price and p.cost_price else None,
         })

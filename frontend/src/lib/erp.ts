@@ -69,11 +69,11 @@ const BASE_CSS = `
  @media print{body{background:#fff;padding:0}.sheet{border:0;padding:0;max-width:none}button{display:none}}
 `;
 
-function open(title: string, body: string): boolean {
+function open(title: string, body: string, btn = "چاپ فاکتور", extraCss = ""): boolean {
   const w = window.open("", "_blank");
   if (!w) return false;
-  w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${BASE_CSS}</style></head><body>
-<button onclick="window.print()">چاپ فاکتور</button><div class="sheet">${body}</div></body></html>`);
+  w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${BASE_CSS}${extraCss}</style></head><body>
+<button onclick="window.print()">${esc(btn)}</button><div class="sheet">${body}</div></body></html>`);
   w.document.close();
   return true;
 }
@@ -120,9 +120,59 @@ export function printSalesInvoice(o: InvoiceData): boolean {
   <div class="foot">${esc(s.footer || "از خرید شما سپاسگزاریم")} — صادرشده از سامانه ناظر ۷۲۴ در ${esc(dateTime(o.created_at))}</div>`);
 }
 
+export type InventoryPrintRow = {
+  name: string; brand: string; sku: string; shelf: string; unit_display: string; stock: number | null; min_stock: number; status: string;
+  cost_price: number | null; value: number | null; price: number; is_active: boolean;
+};
+const INV_STATUS: Record<string, string> = { ok: "موجود", low: "کمبود", out: "ناموجود", unlimited: "نامحدود" };
+
+/**
+ * گزارش قابل چاپ موجودی انبار.
+ * «list» لیست کامل با قیمت‌ها و وضعیت؛ «count» برگه‌ی انبارگردانی با ستون خالی برای شمارش دستی و امضا (بدون قیمت).
+ * ستون‌های قیمت خرید و ارزش فقط وقتی پر می‌شوند که کاربر اجازه‌ی دیدن قیمت خرید دارد (در غیر این‌صورت null است).
+ */
+export function printInventory(rows: InventoryPrintRow[], opts: { storeName: string; mode: "list" | "count"; filterLabel?: string }): boolean {
+  const count = opts.mode === "count";
+  const showCost = !count && rows.some((r) => r.cost_price != null);
+  const showPrice = !count;
+  const stockText = (r: InventoryPrintRow) => (r.stock == null ? "∞" : faNum(r.stock));
+  const body = rows.map((r, i) => `<tr class="${r.status === "out" ? "out" : r.status === "low" ? "low" : ""}">
+    <td>${faNum(i + 1)}</td>
+    <td><b>${esc(r.name)}</b>${r.brand ? `<br><small class="muted">${esc(r.brand)}</small>` : ""}</td>
+    <td>${esc(r.sku || "—")}</td><td>${esc(r.shelf || "—")}</td><td>${esc(r.unit_display)}</td>
+    <td class="num"><b>${stockText(r)}</b></td>
+    ${count ? `<td class="blank"></td><td class="blank"></td>` : `<td class="num">${faNum(r.min_stock)}</td><td>${INV_STATUS[r.status] ?? ""}</td>`}
+    ${showCost ? `<td class="num">${r.cost_price != null ? t(r.cost_price) : "—"}</td><td class="num">${r.value != null ? t(r.value) : "—"}</td>` : ""}
+    ${showPrice ? `<td class="num">${r.price ? t(r.price) : "—"}</td>` : ""}
+  </tr>`).join("");
+  const head = `<tr><th>ردیف</th><th>کالا</th><th>کد</th><th>قفسه</th><th>واحد</th><th>موجودی سیستم</th>
+    ${count ? `<th>شمارش واقعی</th><th>اختلاف / توضیح</th>` : `<th>حد سفارش</th><th>وضعیت</th>`}
+    ${showCost ? `<th>قیمت خرید (تومان)</th><th>ارزش موجودی (تومان)</th>` : ""}${showPrice ? `<th>قیمت فروش (تومان)</th>` : ""}</tr>`;
+  const low = rows.filter((r) => r.status === "low").length, out = rows.filter((r) => r.status === "out").length;
+  const costValue = rows.reduce((s, r) => s + (r.value ?? 0), 0);
+  const saleValue = rows.reduce((s, r) => s + (r.stock ?? 0) * r.price, 0);
+  const cols = (count ? 8 : 8 + (showCost ? 2 : 0) + (showPrice ? 1 : 0)) - 1;
+  const summary = count ? "" : `<div class="grid3">
+    <div class="box"><h3>تعداد کالا</h3><b>${faNum(rows.length)}</b></div>
+    <div class="box"><h3>کمبود / ناموجود</h3><b>${faNum(low)} / ${faNum(out)}</b></div>
+    ${showCost ? `<div class="box"><h3>ارزش انبار (قیمت خرید)</h3><b>${t(costValue)} تومان</b></div>` : `<div class="box"><h3>ارزش به قیمت فروش</h3><b>${t(saleValue)} تومان</b></div>`}</div>`;
+  const css = `.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}.grid3 .box b{font-size:15px}
+    .sheet{max-width:1000px;overflow-x:auto} table{font-size:11.5px} td:nth-child(2){min-width:150px} td.blank{background:#fff!important} td.blank{min-width:90px;height:30px} tr.out td{background:#fef2f2} tr.low td{background:#fffbeb}
+    thead{display:table-header-group} tr{page-break-inside:avoid} @page{size:A4;margin:12mm}`;
+  const nowIso = new Date().toISOString();
+  return open(count ? "برگه انبارگردانی" : "گزارش موجودی انبار", `
+  <div class="head"><div class="brand"><div><h1>${esc(opts.storeName)}</h1><div class="muted">${count ? "برگه شمارش فیزیکی انبار" : "گزارش موجودی انبار"}</div></div></div>
+    <div class="meta"><h2>${count ? "انبارگردانی" : "موجودی انبار"}</h2><div>تاریخ: ${esc(date(nowIso))}</div>
+      ${opts.filterLabel ? `<div class="muted">فیلتر: ${esc(opts.filterLabel)}</div>` : ""}<div class="muted">${faNum(rows.length)} ردیف</div></div></div>
+  ${summary}
+  <table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${cols + 1}" style="text-align:center">کالایی برای نمایش نیست</td></tr>`}</tbody></table>
+  <div class="sign"><div>${count ? "شمارنده (انباردار)" : "تهیه‌کننده"}</div><div>${count ? "تایید سرپرست انبار / حسابداری" : "تایید مدیر"}</div></div>
+  <div class="foot">صادرشده از سامانه ناظر ۷۲۴ در ${esc(dateTime(nowIso))}</div>`, count ? "چاپ برگه انبارگردانی" : "چاپ گزارش", css);
+}
+
 export type PurchaseData = {
   id: number; supplier_name: string; number: string; date: string; note: string; discount: number; tax: number; shipping: number; total: number; paid: number;
-  items: { product_name: string; qty: number; unit_cost: number; line_total: number }[];
+  items: { product_name: string; qty: number; unit_cost: number; line_total: number; brand?: string; company?: string; pack_label?: string; pack_size?: number; batch_no?: string; expiry_date?: string | null; production_date?: string | null }[];
 };
 
 /** فاکتور خرید از تامین‌کننده (برای بایگانی). */
@@ -160,4 +210,58 @@ export function moneyCompact(rial: number): string {
   if (a >= 1e9) return `${sign}${f(a / 1e9)} میلیارد تومان`;
   if (a >= 1e6) return `${sign}${f(a / 1e6)} میلیون تومان`;
   return `${sign}${fa.format(a)} تومان`;
+}
+
+export type WarehouseDoc = {
+  code: string; invoice_no: string; created_at: string; approved_at: string | null; status_display: string; delivery_display: string;
+  customer_name: string; customer_phone: string; address: string; note: string; store_name: string; total_qty: number;
+  items: { name: string; quantity: number; unit_display: string; sku: string; shelf: string; brand: string; bundle_name: string; stock: number | null; expiry_date?: string | null; batch_no?: string }[];
+};
+
+/** برگ آماده‌سازی انبار: بدون هیچ قیمتی؛ با محل قفسه، کد کالا و نزدیک‌ترین انقضا برای برداشتن بسته. */
+export function printWarehouseSlip(d: WarehouseDoc): boolean {
+  const rows = d.items.map((it, i) => `<tr><td>${faNum(i + 1)}</td><td>${esc(it.name)}${it.brand ? `<br><small class="muted">${esc(it.brand)}</small>` : ""}${it.bundle_name ? `<br><small class="muted">از بسته «${esc(it.bundle_name)}»</small>` : ""}</td>
+    <td class="num"><b>${faNum(it.quantity)}</b> ${esc(it.unit_display)}</td><td>${esc(it.shelf || "—")}</td><td dir="ltr">${esc(it.sku || "—")}</td>
+    <td>${it.expiry_date ? esc(date(it.expiry_date)) : "—"}${it.batch_no ? `<br><small class="muted" dir="ltr">${esc(it.batch_no)}</small>` : ""}</td><td>☐</td></tr>`).join("");
+  return open(`برگ انبار ${d.code}`, `
+  <div class="head"><div class="brand"><div><h1>${esc(d.store_name)}</h1><div class="muted">واحد انبار</div></div></div>
+    <div class="meta"><h2>برگ آماده‌سازی سفارش</h2><div>کد سفارش: <b dir="ltr">${esc(d.code)}</b></div>
+      <div>ثبت: ${esc(dateTime(d.created_at))}</div>${d.approved_at ? `<div>تایید فروش: ${esc(dateTime(d.approved_at))}</div>` : ""}</div></div>
+  <div class="grid"><div class="box"><h3>گیرنده</h3><div>${esc(d.customer_name)}</div><div class="muted" dir="ltr" style="text-align:right">${esc(d.customer_phone)}</div>
+      <div>${esc(d.delivery_display)}${d.address ? ` — ${esc(d.address)}` : ""}</div></div>
+    <div class="box"><h3>خلاصه</h3><div>تعداد اقلام: <b>${faNum(d.items.length)}</b> — جمع تعداد: <b>${faNum(d.total_qty)}</b></div>${d.note ? `<div>توضیح مشتری: ${esc(d.note)}</div>` : ""}</div></div>
+  <table><thead><tr><th>ردیف</th><th>کالا</th><th>تعداد</th><th>قفسه</th><th>کد کالا</th><th>انقضا / بچ</th><th>برداشت</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="sign"><div>آماده‌کننده بسته (انبار)</div><div>تحویل به پیک</div></div>`);
+}
+
+export type FinanceDoc = {
+  code: string; invoice_no: string; created_at: string; customer_name: string; payment_method_display: string; payment_status_display: string; status_display: string;
+  approved_at: string | null; finance_checked_at: string | null; finance_note: string; can_see_cost: boolean;
+  totals: { consumer_total: number; goods: number; customer_saving: number; discount: number; coupon_discount: number; tax: number; delivery_fee: number; total: number; cogs?: number; gross_profit?: number };
+  items: { name: string; quantity: number; consumer_price: number; sale_price: number; line_total: number; cost_price?: number; line_cost?: number; line_profit?: number }[];
+};
+
+/** نسخه مالی فاکتور: قیمت مصرف‌کننده، فروش و (برای مالی) قیمت خرید و سود ناخالص. */
+export function printFinanceCopy(d: FinanceDoc, storeName: string): boolean {
+  const cost = d.can_see_cost;
+  const rows = d.items.map((it, i) => `<tr><td>${faNum(i + 1)}</td><td>${esc(it.name)}</td><td class="num">${faNum(it.quantity)}</td>
+    <td class="num">${t(it.consumer_price)}</td><td class="num">${t(it.sale_price)}</td><td class="num">${t(it.line_total)}</td>
+    ${cost ? `<td class="num">${t(it.cost_price ?? 0)}</td><td class="num">${t(it.line_profit ?? 0)}</td>` : ""}</tr>`).join("");
+  const x = d.totals;
+  return open(`نسخه مالی ${d.code}`, `
+  <div class="head"><div class="brand"><div><h1>${esc(storeName)}</h1><div class="muted">واحد حسابداری و مالی</div></div></div>
+    <div class="meta"><h2>نسخه مالی فاکتور فروش</h2><div>شماره: <b dir="ltr">${esc(d.invoice_no || d.code)}</b></div><div>تاریخ: ${esc(date(d.created_at))}</div>
+      <div><span class="stamp ${d.finance_checked_at ? "" : "un"}">${d.finance_checked_at ? "بررسی مالی شد" : "در انتظار بررسی مالی"}</span></div></div></div>
+  <div class="grid"><div class="box"><h3>مشتری</h3><div>${esc(d.customer_name)}</div></div>
+    <div class="box"><h3>پرداخت</h3><div>${esc(d.payment_method_display)} — ${esc(d.payment_status_display)}</div><div>وضعیت سفارش: ${esc(d.status_display)}</div></div></div>
+  <table><thead><tr><th>ردیف</th><th>کالا</th><th>تعداد</th><th>قیمت مصرف‌کننده</th><th>قیمت فروش</th><th>مبلغ فروش</th>${cost ? "<th>قیمت خرید</th><th>سود ناخالص</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>
+  <div class="tot">
+    <div><span>جمع به قیمت مصرف‌کننده</span><span class="num">${t(x.consumer_total)}</span></div>
+    <div><span>صرفه‌جویی مشتری</span><span class="num">${t(x.customer_saving)}</span></div>
+    ${x.discount || x.coupon_discount ? `<div><span>تخفیف بسته/کد</span><span class="num">${t(x.discount + x.coupon_discount)}</span></div>` : ""}
+    ${x.tax ? `<div><span>مالیات</span><span class="num">${t(x.tax)}</span></div>` : ""}${x.delivery_fee ? `<div><span>ارسال</span><span class="num">${t(x.delivery_fee)}</span></div>` : ""}
+    ${cost && x.cogs !== undefined ? `<div><span>بهای تمام‌شده کالا</span><span class="num">${t(x.cogs)}</span></div><div><span>سود ناخالص</span><span class="num">${t(x.gross_profit ?? 0)}</span></div>` : ""}
+    <div class="grand"><span>مبلغ فاکتور (تومان)</span><span class="num">${t(x.total)}</span></div></div>
+  ${d.finance_note ? `<div class="words">یادداشت مالی: ${esc(d.finance_note)}</div>` : ""}
+  <div class="sign"><div>مهر واحد فروش</div><div>مهر واحد مالی</div></div>`);
 }

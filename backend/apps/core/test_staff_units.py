@@ -1,0 +1,384 @@
+"""آزمون‌های واحدهای فروشگاه ویژه: مدیر، خرید، انبار، فروش، حسابداری؛ سه قیمت، سه سند و اعلان‌ها."""
+from datetime import timedelta
+
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.accounts.models import Notification, Role, User
+from apps.orgs.models import Store
+
+from .tests import Base
+
+
+class StaffUnitTests(Base):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from apps.shop.erp import StoreStaff
+        from apps.shop.models import ShopProduct
+
+        cls.owner = User.objects.create_user("09127770000", role=Role.STORE)
+        cls.fs = Store.objects.create(owner=cls.owner, name="ویژه", address="همدان", status=Store.Status.ACTIVE, is_featured=True)
+        cls.rice = ShopProduct.objects.create(store=cls.fs, name="برنج", price=1_000_000, old_price=1_200_000, status="approved",
+                                              stock=50, cost_price=600_000, shelf="A1")
+        cls.buyer = User.objects.create_user("09127771111", first_name="علی", last_name="رضایی")
+        cls.u = {}
+        for unit, mobile in (("purchasing", "09127772001"), ("warehouse", "09127772002"), ("sales", "09127772003"),
+                             ("accounting", "09127772004")):
+            user = User.objects.create_user(mobile, role=Role.STORE, first_name=unit)
+            StoreStaff.objects.create(store=cls.fs, user=user, unit=unit, is_head=True)
+            cls.u[unit] = user
+        emp = User.objects.create_user("09127773003", role=Role.STORE, first_name="emp")
+        StoreStaff.objects.create(store=cls.fs, user=emp, unit="warehouse")
+        cls.wh_emp = emp
+
+    def c(self, user):
+        return self.client_for(user)
+
+    def order(self):
+        from apps.shop.commerce import Payment
+
+        body = {"items": [{"product": self.rice.pk, "quantity": 2}], "delivery": "delivery", "address": "x", "lat": "34.8",
+                "lng": "48.5", "payment_method": "online"}
+        r = self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        pay = Payment.objects.filter(order_id=r.data["id"]).latest("id")
+        APIClient().get(f"/api/public/payments/callback/?Authority={pay.authority}&Status=OK")
+        return r.data
+
+    # ── ورود و هویت ──
+    def test_me_reports_unit(self):
+        me = self.c(self.u["sales"]).get("/api/auth/me/")
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.data["store"]["unit"], "sales")
+        self.assertTrue(me.data["store"]["is_head"])
+        self.assertEqual(self.c(self.owner).get("/api/auth/me/").data["store"]["unit"], "manager")
+
+    # ── قیمت خرید فقط برای مدیر، خرید و حسابداری ──
+    def test_cost_visibility(self):
+        for unit, sees in (("purchasing", True), ("accounting", True), ("warehouse", False), ("sales", False)):
+            r = self.c(self.u[unit]).get("/api/erp/inventory/")
+            self.assertEqual(r.status_code, 200, unit)
+            row = r.data["results"][0]
+            self.assertEqual(row["cost_price"] is not None, sees, unit)
+        self.assertIsNotNone(self.c(self.owner).get("/api/erp/inventory/").data["results"][0]["cost_price"])
+        # فیلد cost_price در API کالا هم برای فروش/انبار حذف می‌شود
+        for unit, sees in (("sales", False), ("purchasing", True)):
+            r = self.c(self.u[unit]).get("/api/shop-products/")
+            self.assertEqual(r.status_code, 200, (unit, r.data))
+            items = r.data["results"] if isinstance(r.data, dict) else r.data
+            self.assertEqual("cost_price" in items[0], sees, unit)
+
+    def test_units_cannot_cross(self):
+        # خرید به مالی/فروش/سفارش دسترسی ندارد
+        p = self.c(self.u["purchasing"])
+        for url in ("/api/erp/dashboard/", "/api/erp/expenses/", "/api/erp/customers/", "/api/erp/coupons/", "/api/orders/"):
+            r = p.get(url)
+            self.assertIn(r.status_code, (200, 403), url)
+        self.assertEqual(p.get("/api/erp/dashboard/").status_code, 403)
+        self.assertEqual(p.get("/api/erp/customers/").status_code, 403)
+        self.assertEqual(p.get("/api/orders/").data["count"], 0)
+        # انبار به خرید فاکتور ثبت نمی‌کند و مالی را نمی‌بیند
+        w = self.c(self.u["warehouse"])
+        self.assertEqual(w.post("/api/erp/purchases/", {}, format="json").status_code, 403)
+        self.assertEqual(w.get("/api/erp/dashboard/").status_code, 403)
+        self.assertEqual(w.get("/api/erp/settings/").status_code, 403)
+        # فروش به هزینه‌ها و خرید دسترسی ندارد
+        s = self.c(self.u["sales"])
+        self.assertEqual(s.get("/api/erp/expenses/").status_code, 403)
+        self.assertEqual(s.get("/api/erp/purchases/").status_code, 403)
+        # حسابداری به مشتریان و کد تخفیف ندارد، به گزارش دارد
+        a = self.c(self.u["accounting"])
+        self.assertEqual(a.get("/api/erp/customers/").status_code, 403)
+        self.assertEqual(a.get("/api/erp/dashboard/").status_code, 200)
+        self.assertEqual(a.get("/api/erp/expenses/").status_code, 200)
+
+    # ── سه قیمت ──
+    def test_pricing_belongs_to_sales(self):
+        p = self.c(self.u["purchasing"])
+        r = p.patch(f"/api/erp/inventory/{self.rice.pk}/", {"price": 2_000_000}, format="json")
+        self.assertEqual(r.status_code, 403)
+        r = self.c(self.u["sales"]).patch(f"/api/erp/inventory/{self.rice.pk}/", {"price": 1_100_000, "old_price": 1_300_000}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.rice.refresh_from_db()
+        self.assertEqual((self.rice.price, self.rice.old_price), (1_100_000, 1_300_000))
+        # فروش قیمت خرید را نمی‌تواند عوض کند، خرید می‌تواند
+        self.assertEqual(self.c(self.u["sales"]).patch(f"/api/erp/inventory/{self.rice.pk}/", {"cost_price": 1}, format="json").status_code, 403)
+        self.assertEqual(p.patch(f"/api/erp/inventory/{self.rice.pk}/", {"cost_price": 650_000}, format="json").status_code, 200)
+
+    def test_purchasing_creates_hidden_unpriced_product(self):
+        r = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "شکر", "price": 0, "brand": "نمونه", "unit": "kg"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        from apps.shop.models import ShopProduct
+
+        p = ShopProduct.objects.get(pk=r.data["id"])
+        self.assertFalse(p.is_active)
+        self.assertEqual(p.price, 0)
+        # خرید نمی‌تواند قیمت بگذارد
+        r = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "قند", "price": 5000}, format="json")
+        self.assertEqual(r.status_code, 403)       # قیمت فروش را واحد خرید نمی‌تواند بگذارد
+
+    def test_purchasing_creates_product_from_multipart_form(self):
+        """فرم وب multipart می‌فرستد؛ چک‌باکس‌های ارسال‌نشده نباید به‌عنوان تغییر ممنوع یا False ذخیره شوند."""
+        from apps.shop.models import ShopProduct
+
+        r = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "عدس", "unit": "kg", "price": "0", "stock": "0"}, format="multipart")
+        self.assertEqual(r.status_code, 201, r.data)
+        p = ShopProduct.objects.get(pk=r.data["id"])
+        self.assertEqual(p.stock, 0)
+        self.assertTrue(p.is_available)
+        self.assertFalse(p.is_active)
+        # ویرایش نام توسط خرید، موجود/نمایش را به False برنمی‌گرداند
+        ShopProduct.objects.filter(pk=p.pk).update(is_active=True, price=50_000)
+        r = self.c(self.u["purchasing"]).patch(f"/api/shop-products/{p.pk}/", {"name": "عدس درجه یک"}, format="multipart")
+        self.assertEqual(r.status_code, 200, r.data)
+        p.refresh_from_db()
+        self.assertTrue(p.is_active)
+        self.assertTrue(p.is_available)
+
+    # ── فاکتور خرید با جزئیات ──
+    def test_purchase_details_and_expiry(self):
+        today = timezone.localdate()
+        body = {"supplier": self._supplier(), "date": today.isoformat(), "items": [
+            {"product": self.rice.pk, "qty": 20, "unit_cost": 650_000, "brand": "گلستان", "company": "شرکت الف", "pack_label": "کارتن",
+             "pack_size": 10, "batch_no": "B7", "production_date": (today - timedelta(days=30)).isoformat(),
+             "expiry_date": (today + timedelta(days=10)).isoformat()}]}
+        r = self.c(self.u["purchasing"]).post("/api/erp/purchases/", body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        item = r.data["items"][0]
+        self.assertEqual((item["brand"], item["company"], item["pack_label"], item["batch_no"]), ("گلستان", "شرکت الف", "کارتن", "B7"))
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 70)
+        ex = self.c(self.u["warehouse"]).get("/api/erp/expiry/?days=30")
+        self.assertEqual(ex.status_code, 200)
+        self.assertEqual(len(ex.data["soon"]), 1)
+        self.assertEqual(ex.data["soon"][0]["batch_no"], "B7")
+        self.assertIsNone(ex.data["soon"][0]["unit_cost"])       # انبار قیمت خرید نمی‌بیند
+        # تاریخ انقضا قبل از تولید
+        body["items"][0]["expiry_date"] = (today - timedelta(days=60)).isoformat()
+        self.assertEqual(self.c(self.u["purchasing"]).post("/api/erp/purchases/", body, format="json").status_code, 400)
+        # پرداخت به تامین‌کننده فقط مالی
+        sup = body["supplier"]
+        self.assertEqual(self.c(self.u["purchasing"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["accounting"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 201)
+
+    def _buy(self, qty=20, cost=650_000):
+        body = {"supplier": self._supplier(), "date": timezone.localdate().isoformat(), "number": "T1",
+                "items": [{"product": self.rice.pk, "qty": qty, "unit_cost": cost}]}
+        r = self.c(self.u["purchasing"]).post("/api/erp/purchases/", body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        return r.data
+
+    def test_void_purchase_restores_stock_cost_and_totals(self):
+        before_cost = self.rice.cost_price
+        inv = self._buy()
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 70)
+        url = f"/api/erp/purchases/{inv['id']}/void/"
+        # فقط سرپرست خرید یا مدیر، و با دلیل
+        emp = User.objects.create_user("09127773004", role=Role.STORE)
+        from apps.shop.erp import StoreStaff
+        StoreStaff.objects.create(store=self.fs, user=emp, unit="purchasing")
+        self.assertEqual(self.c(emp).post(url, {"reason": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["sales"]).post(url, {"reason": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["purchasing"]).post(url, {}, format="json").status_code, 400)
+        r = self.c(self.u["purchasing"]).post(url, {"reason": "تعداد اشتباه"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["total"], 0)
+        self.assertEqual(r.data["original_total"], 20 * 650_000)
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 50)
+        self.assertEqual(self.rice.cost_price, before_cost)
+        # دوباره باطل نمی‌شود
+        self.assertEqual(self.c(self.u["purchasing"]).post(url, {"reason": "x"}, format="json").status_code, 400)
+
+    def test_void_purchase_blocked_when_goods_sold(self):
+        inv = self._buy(qty=5)
+        self.rice.refresh_from_db()
+        from apps.shop.models import ShopProduct
+        ShopProduct.objects.filter(pk=self.rice.pk).update(stock=2)       # بخشی فروخته شده
+        r = self.c(self.u["purchasing"]).post(f"/api/erp/purchases/{inv['id']}/void/", {"reason": "x"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_sales_notified_of_unpriced_product_and_zero_stock_alert(self):
+        from apps.shop.models import ShopProduct
+        n0 = Notification.objects.filter(user=self.u["sales"]).count()
+        r = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "نخود", "price": 0, "unit": "kg"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Notification.objects.filter(user=self.u["sales"]).count(), n0 + 1)
+        # صفر شدن موجودی کالایی که حد سفارش ندارد هم هشدار می‌دهد
+        ShopProduct.objects.filter(pk=self.rice.pk).update(stock=2, min_stock=0)
+        n1 = Notification.objects.filter(user=self.u["purchasing"]).count()
+        from apps.shop import inventory
+        inventory.record(self.rice.pk, -2, inventory.Kind.SALE, ref="T")
+        self.assertEqual(Notification.objects.filter(user=self.u["purchasing"]).count(), n1 + 1)
+
+    def test_below_cost_flag_for_sales(self):
+        r = self.c(self.u["sales"]).patch(f"/api/erp/inventory/{self.rice.pk}/", {"price": 500_000}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(r.data["below_cost"])
+        self.assertNotIn("cost_price", r.data)
+        r = self.c(self.u["sales"]).patch(f"/api/erp/inventory/{self.rice.pk}/", {"price": 900_000}, format="json")
+        self.assertFalse(r.data["below_cost"])
+
+    def _supplier(self):
+        r = self.c(self.u["purchasing"]).post("/api/erp/suppliers/", {"name": "تامین‌کننده"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        return r.data["id"]
+
+    # ── گردش سفارش بین واحدها ──
+    def test_order_flow_and_notifications(self):
+        o = self.order()
+        # اعلان سفارش جدید برای واحد فروش و مدیر؛ نه انبار
+        titles = lambda u: list(Notification.objects.filter(user=u).values_list("title", flat=True))
+        self.assertTrue(any(o["code"] in t for t in titles(self.u["sales"])))
+        self.assertTrue(any(o["code"] in t for t in titles(self.owner)))
+        self.assertFalse(any(o["code"] in t for t in titles(self.u["warehouse"])))
+        # انبار سفارش «جدید» را نمی‌بیند و نمی‌تواند تایید کند
+        w = self.c(self.u["warehouse"])
+        self.assertEqual(w.get("/api/orders/").data["count"], 0)
+        self.assertEqual(w.post(f"/api/orders/{o['id']}/transition/", {"status": "confirmed"}).status_code, 404)
+        # فروش تایید می‌کند → اعلان انبار
+        s = self.c(self.u["sales"])
+        self.assertEqual(s.post(f"/api/orders/{o['id']}/transition/", {"status": "confirmed"}).status_code, 200)
+        self.assertTrue(any(o["code"] in t for t in titles(self.u["warehouse"])))
+        self.assertTrue(any(o["code"] in t for t in titles(self.wh_emp)))
+        # فروش آماده‌سازی نمی‌کند؛ انبار می‌کند
+        self.assertEqual(s.post(f"/api/orders/{o['id']}/transition/", {"status": "preparing"}).status_code, 403)
+        self.assertEqual(w.post(f"/api/orders/{o['id']}/transition/", {"status": "preparing"}).status_code, 200)
+        # انبار قیمت‌ها را نمی‌بیند
+        r = w.get(f"/api/orders/{o['id']}/")
+        self.assertIsNone(r.data["total"])
+        self.assertIsNone(r.data["items"][0]["price"])
+        self.assertEqual(w.post(f"/api/orders/{o['id']}/transition/", {"status": "ready"}).status_code, 200)
+        # انبار سفارش را لغو نمی‌کند؛ کارمند فروش هم نه، سرپرست آری
+        self.assertEqual(w.post(f"/api/orders/{o['id']}/transition/", {"status": "canceled"}).status_code, 403)
+        self.assertEqual(w.post(f"/api/orders/{o['id']}/transition/", {"status": "out_for_delivery"}).status_code, 200)
+        self.assertEqual(w.post(f"/api/orders/{o['id']}/transition/", {"status": "delivered"}).status_code, 200)
+        self.assertTrue(any(o["code"] in t for t in titles(self.u["accounting"])))
+        # ثبت تاییدکننده
+        from apps.shop.orders import Order
+
+        self.assertEqual(Order.objects.get(pk=o["id"]).approved_by_id, self.u["sales"].pk)
+
+    def test_cancel_head_only(self):
+        from apps.shop.erp import StoreStaff
+
+        emp = User.objects.create_user("09127774444", role=Role.STORE)
+        StoreStaff.objects.create(store=self.fs, user=emp, unit="sales")
+        o = self.order()
+        self.assertEqual(self.c(emp).post(f"/api/orders/{o['id']}/transition/", {"status": "canceled"}).status_code, 403)
+        self.assertEqual(self.c(self.u["sales"]).post(f"/api/orders/{o['id']}/transition/", {"status": "canceled"}).status_code, 200)
+
+    # ── سه سند ──
+    def test_three_documents(self):
+        o = self.order()
+        url = f"/api/orders/{o['id']}/documents/"
+        # برگ انبار: بدون قیمت، با قفسه
+        self.c(self.u["sales"]).post(f"/api/orders/{o['id']}/transition/", {"status": "confirmed"})
+        w = self.c(self.u["warehouse"]).get(url + "?kind=warehouse")
+        self.assertEqual(w.status_code, 200, w.data)
+        self.assertEqual(w.data["items"][0]["shelf"], "A1")
+        self.assertNotIn("price", w.data["items"][0])
+        self.assertNotIn("total", w.data)
+        self.assertEqual(self.c(self.u["warehouse"]).get(url + "?kind=finance").status_code, 403)
+        self.assertEqual(self.c(self.u["purchasing"]).get(url + "?kind=warehouse").status_code, 404)
+        # نسخه مالی: حسابداری قیمت خرید و سود می‌بیند، فروش نه
+        a = self.c(self.u["accounting"]).get(url + "?kind=finance")
+        self.assertEqual(a.status_code, 200, a.data)
+        self.assertEqual(a.data["items"][0]["cost_price"], 600_000)
+        self.assertEqual(a.data["totals"]["customer_saving"], 400_000)        # (۱٫۲م − ۱م) × ۲
+        self.assertIn("gross_profit", a.data["totals"])
+        s = self.c(self.u["sales"]).get(url + "?kind=finance")
+        self.assertEqual(s.status_code, 200)
+        self.assertNotIn("cost_price", s.data["items"][0])
+        self.assertNotIn("gross_profit", s.data["totals"])
+        # فاکتور مشتری
+        self.assertEqual(self.c(self.u["sales"]).get(url + "?kind=customer").status_code, 200)
+
+    def test_finance_review(self):
+        o = self.order()
+        a = self.c(self.u["accounting"])
+        r = a.post(f"/api/orders/{o['id']}/finance-review/", {"note": "ok"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIsNotNone(r.data["finance_checked_at"])
+        self.assertEqual(self.c(self.u["sales"]).post(f"/api/orders/{o['id']}/finance-review/", {}, format="json").status_code, 403)
+        lst = a.get("/api/erp/finance-review/?checked=1")
+        self.assertEqual(len(lst.data["results"]), 1)
+
+    # ── مدیریت اعضا ──
+    def test_staff_management(self):
+        m = self.c(self.owner)
+        r = m.post("/api/erp/staff/", {"mobile": "09127775555", "first_name": "نو", "unit": "sales"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        new = User.objects.get(mobile="09127775555")
+        self.assertEqual(new.role, Role.STORE)
+        self.assertEqual(self.c(new).get("/api/auth/me/").data["store"]["unit"], "sales")
+        # سرپرست فروش در واحد خودش اضافه می‌کند، نه در واحد دیگر و نه سرپرست
+        s = self.c(self.u["sales"])
+        self.assertEqual(s.post("/api/erp/staff/", {"mobile": "09127776666", "unit": "sales"}, format="json").status_code, 201)
+        self.assertEqual(s.post("/api/erp/staff/", {"mobile": "09127776667", "unit": "warehouse"}, format="json").status_code, 403)
+        self.assertEqual(s.post("/api/erp/staff/", {"mobile": "09127776668", "unit": "sales", "is_head": True}, format="json").status_code, 403)
+        # کارمند نمی‌تواند عضو اضافه کند
+        self.assertEqual(self.c(new).post("/api/erp/staff/", {"mobile": "09127776669", "unit": "sales"}, format="json").status_code, 403)
+        # سرپرست دوم: قبلی تنزل می‌یابد
+        r = m.post("/api/erp/staff/", {"mobile": "09127777777", "unit": "sales", "is_head": True}, format="json")
+        self.assertEqual(r.status_code, 201)
+        from apps.shop.erp import StoreStaff
+
+        self.assertEqual(StoreStaff.objects.filter(store=self.fs, unit="sales", is_head=True, is_active=True).count(), 1)
+        # غیرفعال‌کردن: دسترسی قطع و نقش به شهروند برمی‌گردد
+        mid = StoreStaff.objects.get(user=new).pk
+        self.assertEqual(self.c(User.objects.get(pk=self.u["sales"].pk)).delete(f"/api/erp/staff/{mid}/").status_code, 403)        # سرپرست قبلی دیگر سرپرست نیست
+        self.assertEqual(m.delete(f"/api/erp/staff/{mid}/").status_code, 200)
+        new.refresh_from_db()
+        self.assertEqual(new.role, Role.CITIZEN)
+        self.assertEqual(self.c(new).get("/api/erp/inventory/").status_code, 403)
+        # مدیر و کاربر سازمانی و عضو جای دیگر را نمی‌شود اضافه کرد
+        self.assertEqual(m.post("/api/erp/staff/", {"mobile": self.owner.mobile, "unit": "sales"}, format="json").status_code, 400)
+
+    def test_non_member_denied(self):
+        for url in ("/api/erp/workbench/", "/api/erp/staff/", "/api/erp/inventory/"):
+            self.assertEqual(self.c(self.buyer).get(url).status_code, 403, url)
+
+    def test_warehouse_adjust_head_only(self):
+        body = {"mode": "delta", "value": -1, "kind": "adjust", "note": "x"}
+        self.assertEqual(self.c(self.wh_emp).post(f"/api/erp/inventory/{self.rice.pk}/adjust/", body, format="json").status_code, 403)
+        self.assertEqual(self.c(self.wh_emp).post(f"/api/erp/inventory/{self.rice.pk}/adjust/", {**body, "kind": "damage"}, format="json").status_code, 200)
+        self.assertEqual(self.c(self.u["warehouse"]).post(f"/api/erp/inventory/{self.rice.pk}/adjust/", body, format="json").status_code, 200)
+
+    def test_workbench_per_unit(self):
+        self.order()
+        s = self.c(self.u["sales"]).get("/api/erp/workbench/")
+        self.assertEqual(s.status_code, 200)
+        self.assertEqual(s.data["sales"]["new_orders"], 1)
+        self.assertNotIn("accounting", s.data)
+        self.assertNotIn("purchasing", s.data)
+        a = self.c(self.u["accounting"]).get("/api/erp/workbench/")
+        self.assertIn("accounting", a.data)
+        self.assertNotIn("sales", a.data)
+        m = self.c(self.owner).get("/api/erp/workbench/")
+        for k in ("sales", "warehouse", "purchasing", "accounting"):
+            self.assertIn(k, m.data)
+
+    # ── پنهان‌بودن کالا در سایت به موجودی انبار ربطی ندارد ──
+    def test_hidden_product_stays_in_inventory(self):
+        self.rice.is_active = False
+        self.rice.save()
+        rows = self.c(self.u["warehouse"]).get("/api/erp/inventory/").data["results"]
+        row = next(r for r in rows if r["id"] == self.rice.pk)
+        self.assertEqual(row["stock"], 50)
+        self.assertFalse(row["is_active"])
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 50)
+
+    def test_sales_prices_and_publishes_unpriced_product(self):
+        r = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "شکر", "price": 0, "unit": "kg"}, format="json")
+        pid = r.data["id"]
+        s = self.c(self.u["sales"])
+        self.assertEqual(s.patch(f"/api/erp/inventory/{pid}/", {"is_active": True}, format="json").status_code, 400)
+        ok = s.patch(f"/api/erp/inventory/{pid}/", {"price": 90_000, "old_price": 100_000, "is_active": True}, format="json")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        from apps.shop.models import ShopProduct
+
+        self.assertTrue(ShopProduct.objects.get(pk=pid).is_active)

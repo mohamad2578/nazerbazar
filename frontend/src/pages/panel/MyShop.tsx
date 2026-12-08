@@ -6,9 +6,10 @@ import ImageUpload from "../../components/ImageUpload";
 import { Badge, Button, Card, cx, Empty, ErrorBox, Field, Input, Loading, PageHeader, PriceInput, Segmented, Select, Sheet, Textarea, useToast } from "../../components/ui";
 import { api, fieldErrors, type Page } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { unitOf } from "../../lib/units";
 import { num, toman, toRial, toToman } from "../../lib/format";
 
-type ShopProductT = {
+export type ShopProductT = {
   id: number; store: number; store_name: string; category: number | null; category_name: string;
   name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit: string; unit_display: string; brand: string;
@@ -137,7 +138,12 @@ export default function MyShop() {
   );
 }
 
-function ProductForm({ product, featured, onClose }: { product: ShopProductT | null; featured: boolean; onClose: () => void }) {
+export function ProductForm({ product, featured, onClose }: { product: ShopProductT | null; featured: boolean; onClose: () => void }) {
+  const { user } = useAuth();
+  // فروشگاه ویژه: خرید کالا را بدون قیمت تعریف می‌کند (و مخفی می‌ماند)، فروش قیمت می‌گذارد؛ هر واحد فقط فیلدهای خودش را می‌فرستد
+  const unit = featured ? unitOf(user) : null;
+  const isPur = unit === "purchasing";
+  const isSales = unit === "sales";
   const qc = useQueryClient();
   const toast = useToast();
   const cats = useQuery({ queryKey: ["shop-categories"], queryFn: () => api.get<Category[]>("/shop-categories/"), staleTime: 3600_000 });
@@ -158,16 +164,21 @@ function ProductForm({ product, featured, onClose }: { product: ShopProductT | n
       fd.set("name", f.name);
       fd.set("description", f.description);
       fd.set("unit", f.unit);
-      fd.set("brand", f.brand);
-      fd.set("price", String(toRial(f.price || "0")));
-      if (f.old_price) fd.set("old_price", String(toRial(f.old_price)));
+      if (!isSales) fd.set("brand", f.brand);
+      if (isPur) {
+        if (!product) fd.set("price", "0");
+      } else {
+        fd.set("price", String(toRial(f.price || "0")));
+        fd.set("old_price", f.old_price ? String(toRial(f.old_price)) : "");
+        fd.set("is_available", String(f.is_available));
+        fd.set("is_active", String(f.is_active));
+      }
       if (f.category) fd.set("category", String(f.category));
-      fd.set("is_available", String(f.is_available));
-      fd.set("is_active", String(f.is_active));
       if (featured) {
-        fd.set("stock", f.stock);
+        if (!isSales && !isPur) fd.set("stock", f.stock);
+        if (isPur && !product) fd.set("stock", "0"); // کالای تازه تا اولین خرید موجودی ندارد (نه «نامحدود»)
         fd.set("per_user_limit", f.per_user_limit);
-        fd.set("order", f.order || "0");
+        if (!isPur) fd.set("order", f.order || "0");
       }
       if (image !== undefined) fd.set("image", image ?? "");
       return product ? api.patch(`/shop-products/${product.id}/`, fd) : api.post("/shop-products/", fd);
@@ -182,7 +193,7 @@ function ProductForm({ product, featured, onClose }: { product: ShopProductT | n
       open
       onClose={onClose}
       title={product ? "ویرایش محصول" : "محصول جدید فروشگاه"}
-      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || !f.price} onClick={() => m.mutate()}>ذخیره</Button>}
+      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (!isPur && !f.price)} onClick={() => m.mutate()}>ذخیره</Button>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="تصویر محصول" error={err.image} className="sm:col-span-2">
@@ -191,10 +202,17 @@ function ProductForm({ product, featured, onClose }: { product: ShopProductT | n
           </div>
         </Field>
         <Field label="نام محصول" error={err.name} className="sm:col-span-2"><Input value={f.name} onChange={set("name")} /></Field>
-        <Field label="قیمت" error={err.price}><PriceInput value={f.price} onChange={(v) => setF({ ...f, price: v })} /></Field>
-        <Field label="قیمت پیش از تخفیف" hint="اختیاری؛ خط‌خورده نمایش داده می‌شود" error={err.old_price}>
-          <PriceInput value={f.old_price} onChange={(v) => setF({ ...f, old_price: v })} />
-        </Field>
+        {isPur ? (
+          <p className="rounded-xl bg-surface-2 p-3 text-xs leading-6 text-muted sm:col-span-2">
+            کالا بدون قیمت فروش ثبت می‌شود و تا وقتی واحد فروش «قیمت مصرف‌کننده» و «قیمت فروش» را تعیین نکرده برای مشتری نمایش داده نمی‌شود.
+            قیمت خرید را هنگام ثبت فاکتور خرید وارد کنید.
+          </p>
+        ) : (<>
+          <Field label={featured ? "قیمت فروش" : "قیمت"} error={err.price}><PriceInput value={f.price} onChange={(v) => setF({ ...f, price: v })} /></Field>
+          <Field label={featured ? "قیمت مصرف‌کننده" : "قیمت پیش از تخفیف"} hint={featured ? "قیمت مرجع؛ مشتری تفاوتش با قیمت فروش را به‌عنوان تخفیف می‌بیند" : "اختیاری؛ خط‌خورده نمایش داده می‌شود"} error={err.old_price}>
+            <PriceInput value={f.old_price} onChange={(v) => setF({ ...f, old_price: v })} />
+          </Field>
+        </>)}
         <Field label="واحد"><Select value={f.unit} onChange={set("unit")}>{UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="دسته">
           <Select value={String(f.category)} onChange={set("category")}>
@@ -202,25 +220,36 @@ function ProductForm({ product, featured, onClose }: { product: ShopProductT | n
             {cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
         </Field>
-        <Field label="برند / تولیدکننده" className="sm:col-span-2"><Input value={f.brand} onChange={set("brand")} /></Field>
+        {!isSales && <Field label="برند / تولیدکننده" className="sm:col-span-2"><Input value={f.brand} onChange={set("brand")} /></Field>}
         {featured && (<>
-          <Field label="موجودی انبار" hint="خالی = نامحدود. به مشتری نمایش داده نمی‌شود؛ با تمام شدن، خرید بسته می‌شود." error={err.stock}>
-            <Input type="number" min={0} value={f.stock} onChange={set("stock")} dir="ltr" className="text-left" />
-          </Field>
+          {isPur ? (
+            <p className="rounded-xl bg-surface-2 p-3 text-xs leading-6 text-muted sm:col-span-2">
+              {product ? <>موجودی فعلی: <b className="text-text">{product.stock == null ? "نامحدود" : num(product.stock)}</b>. </> : null}
+              موجودی با «ثبت خرید» زیاد می‌شود و انبار آن را تنظیم می‌کند؛ اینجا وارد نمی‌شود.
+            </p>
+          ) : !isSales && (
+            <Field label="موجودی انبار" hint="خالی = نامحدود. به مشتری نمایش داده نمی‌شود؛ با تمام شدن، خرید بسته می‌شود." error={err.stock}>
+              <Input type="number" min={0} value={f.stock} onChange={set("stock")} dir="ltr" className="text-left" />
+            </Field>
+          )}
           <Field label="سقف خرید هر کاربر" hint="خالی = بدون سقف" error={err.per_user_limit}>
             <Input type="number" min={1} value={f.per_user_limit} onChange={set("per_user_limit")} dir="ltr" className="text-left" />
           </Field>
-          <Field label="الویت نمایش" hint="عدد کمتر = بالاتر در صفحه فروشگاه" error={err.order} className="sm:col-span-2">
-            <Input type="number" min={0} value={f.order} onChange={set("order")} dir="ltr" className="text-left" />
-          </Field>
+          {!isPur && (
+            <Field label="الویت نمایش" hint="عدد کمتر = بالاتر در صفحه فروشگاه" error={err.order} className="sm:col-span-2">
+              <Input type="number" min={0} value={f.order} onChange={set("order")} dir="ltr" className="text-left" />
+            </Field>
+          )}
         </>)}
         <Field label="توضیحات" className="sm:col-span-2"><Textarea value={f.description} onChange={set("description")} className="min-h-20" /></Field>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4" checked={f.is_available} onChange={(e) => setF({ ...f, is_available: e.target.checked })} /> موجود است
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> در فروشگاه نمایش داده شود
-        </label>
+        {!isPur && (<>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4" checked={f.is_available} onChange={(e) => setF({ ...f, is_available: e.target.checked })} /> موجود است
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> در فروشگاه نمایش داده شود
+          </label>
+        </>)}
       </div>
       {m.error && !Object.keys(err).length && <p className="mt-3 text-sm text-danger">{(m.error as Error).message}</p>}
     </Sheet>

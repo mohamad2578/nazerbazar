@@ -1,14 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, History, Package, Search, SlidersHorizontal } from "lucide-react";
+import { ClipboardList, Download, History, Package, Plus, Printer, Search, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, PriceInput, Segmented, Select, Sheet, Stat, Textarea, useToast } from "../../../components/ui";
 import { api, download, fieldErrors, type Page } from "../../../lib/api";
-import { moneyCompact, toIntRial } from "../../../lib/erp";
+import { useAuth } from "../../../lib/auth";
+import { canSeeCost, inUnits } from "../../../lib/units";
+import { ProductForm } from "../MyShop";
+import { moneyCompact, printInventory, toIntRial } from "../../../lib/erp";
 import { dateTime, num, toman, toToman } from "../../../lib/format";
 
 type Row = {
   id: number; name: string; brand: string; sku: string; shelf: string; image: string | null; unit_display: string; stock: number | null;
-  min_stock: number; cost_price: number; price: number; value: number; sale_value: number; status: string; sold_30d: number; margin: number | null;
+  min_stock: number; cost_price: number | null; price: number; old_price: number | null; is_active: boolean; value: number | null; sale_value: number; status: string; sold_30d: number; margin: number | null;
 };
 type Move = { id: number; kind: string; kind_display: string; qty: number; unit_cost: number; balance_after: number; ref: string; note: string; by_name: string; created_at: string; product_name: string };
 
@@ -18,39 +22,58 @@ const STATUS: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "
 
 /** موجودی انبار: ارزش‌گذاری به قیمت تمام‌شده، هشدار کمبود، تعدیل/انبارگردانی و دفتر حرکت کالا. */
 export default function Inventory() {
+  const { user } = useAuth();
+  const seeCost = canSeeCost(user);
+  const canPrice = inUnits(user, ["sales"]);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  const [sp] = useSearchParams();
+  const [status, setStatus] = useState(sp.get("status") ?? "");
   const [sel, setSel] = useState<Row | null>(null);
+  const canDefine = inUnits(user, ["purchasing"]);
+  const [newProduct, setNewProduct] = useState(false);
+  const qc = useQueryClient();
+  const clientOnly = status === "unpriced" || status === "unpublished";
   const list = useQuery({
-    queryKey: ["erp-inventory", q, status],
-    queryFn: () => api.get<{ results: Row[]; summary: { items: number; cost_value: number; sale_value: number; low: number; out: number } }>("/erp/inventory/", { q, status }),
+    queryKey: ["erp-inventory", q, clientOnly ? "" : status],
+    queryFn: () => api.get<{ results: Row[]; summary: { items: number; cost_value: number | null; sale_value: number; low: number; out: number } }>("/erp/inventory/", { q, status: clientOnly ? "" : status }),
   });
-  const rows = list.data?.results ?? [];
+  const rows = (list.data?.results ?? []).filter((r) => status === "unpriced" ? (!r.price || !r.old_price) : status === "unpublished" ? !r.is_active : true);
   const sm = list.data?.summary;
+  const toast = useToast();
+  const doPrint = (mode: "list" | "count") => {
+    const label = [{ "": "", low: "کمبود", out: "ناموجود", ok: "موجود", unpriced: "نیازمند قیمت‌گذاری", unpublished: "منتشرنشده در سایت" }[status] ?? "", q && `جستجو: ${q}`].filter(Boolean).join(" — ");
+    printInventory(rows, { storeName: user?.store?.name ?? "", mode, filterLabel: label }) || toast("اجازه باز شدن پنجره جدید را بدهید", "danger");
+  };
   return (
     <div className="space-y-4">
       <PageHeader
         title="موجودی انبار"
         subtitle="موجودی هر کالا، قیمت تمام‌شده، حد سفارش مجدد و تاریخچه کامل ورود و خروج."
-        actions={<Button size="sm" variant="secondary" icon={<Download className="size-4" />} onClick={() => download("/erp/export/inventory/", "inventory.csv")}>خروجی اکسل</Button>}
+        actions={<div className="flex flex-wrap gap-2">
+          {canDefine && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setNewProduct(true)}>کالای جدید</Button>}
+          <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => doPrint("list")}>چاپ گزارش</Button>
+          <Button size="sm" variant="secondary" icon={<ClipboardList className="size-4" />} onClick={() => doPrint("count")}>برگه انبارگردانی</Button>
+          <Button size="sm" variant="secondary" icon={<Download className="size-4" />} onClick={() => download("/erp/export/inventory/", "inventory.csv")}>خروجی اکسل</Button>
+        </div>}
       />
+      {newProduct && <ProductForm product={null} featured onClose={() => { setNewProduct(false); qc.invalidateQueries({ queryKey: ["erp-inventory"] }); }} />}
       {sm && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="تعداد کالا" value={num(sm.items)} />
-          <Stat label="ارزش انبار (تمام‌شده)" value={moneyCompact(sm.cost_value)} />
+          {seeCost && sm.cost_value != null && <Stat label="ارزش انبار (تمام‌شده)" value={moneyCompact(sm.cost_value)} />}
           <Stat label="ارزش به قیمت فروش" value={moneyCompact(sm.sale_value)} tone="ok" />
           <Stat label="کمبود / ناموجود" value={`${num(sm.low)} / ${num(sm.out)}`} tone={sm.low + sm.out ? "warn" : "ok"} />
         </div>
       )}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Segmented value={status} onChange={setStatus} options={[{ value: "", label: "همه" }, { value: "low", label: "کمبود" }, { value: "out", label: "ناموجود" }, { value: "ok", label: "موجود" }]} />
+        <Segmented value={status} onChange={setStatus} options={[{ value: "", label: "همه" }, { value: "low", label: "کمبود" }, { value: "out", label: "ناموجود" }, { value: "ok", label: "موجود" }, { value: "unpublished", label: "منتشرنشده در سایت" }, ...(canPrice ? [{ value: "unpriced", label: "نیازمند قیمت‌گذاری" }] : [])]} />
         <div className="relative sm:mr-auto sm:w-64">
           <Search className="absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجوی نام، برند یا کد کالا" className="pr-9" />
         </div>
       </div>
       {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : !rows.length ? (
-        <Card><Empty title="کالایی پیدا نشد" icon={<Package className="size-7" />}>کالاها را از «فروشگاه اینترنتی من» تعریف کنید و با «خرید و تامین‌کنندگان» موجودی بدهید.</Empty></Card>
+        <Card><Empty title="کالایی پیدا نشد" icon={<Package className="size-7" />}>با «کالای جدید» کالا تعریف کنید و با «ثبت خرید» موجودی بدهید.</Empty></Card>
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (
@@ -62,19 +85,22 @@ export default function Inventory() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate font-medium">{r.name}</span>
                     <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
+                    {r.is_active ? <Badge tone="ok">منتشر در سایت</Badge> : <Badge>فقط انبار · منتشر نشده</Badge>}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted">{[r.sku && `کد ${r.sku}`, r.shelf && `قفسه ${r.shelf}`, r.brand].filter(Boolean).join(" · ") || "—"}</div>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
-                    <span>تمام‌شده: <b className="tabular text-ink">{toman(r.cost_price, false)}</b></span>
-                    <span>فروش: <b className="tabular text-ink">{toman(r.price, false)}</b></span>
-                    {r.margin != null && <span className={r.margin < 0 ? "text-danger" : "text-ok"}>حاشیه {num(r.margin, 1)}٪</span>}
-                    <span>فروش ۳۰ روز: {num(r.sold_30d)}</span>
-                  </div>
                 </div>
-                <div className="shrink-0 text-center">
-                  <div className="text-2xl font-bold tabular">{r.stock == null ? "∞" : num(r.stock)}</div>
-                  <div className="text-[10px] text-muted">{r.unit_display}</div>
+                <div className={`w-20 shrink-0 rounded-xl px-2 py-2 text-center ${r.status === "out" ? "bg-danger/10 text-danger" : r.status === "low" ? "bg-warn/15 text-warn" : "bg-surface-2 text-ink"}`}>
+                  <div className="text-[10px] opacity-70">موجودی</div>
+                  <div className="text-2xl font-bold leading-8 tabular">{r.stock == null ? "∞" : num(r.stock)}</div>
+                  <div className="truncate text-[10px] opacity-70">{r.unit_display}</div>
                 </div>
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-line pt-2.5 text-xs sm:grid-cols-4">
+                {seeCost && r.cost_price != null && <Cell label="قیمت خرید" value={toman(r.cost_price, false)} />}
+                {r.old_price ? <Cell label="قیمت مصرف‌کننده" value={toman(r.old_price, false)} /> : null}
+                <Cell label="قیمت فروش" value={r.price ? toman(r.price, false) : "بدون قیمت"} />
+                <Cell label="فروش ۳۰ روز" value={num(r.sold_30d)} />
+                {seeCost && r.margin != null && <Cell label="حاشیه سود" value={`${num(r.margin, 1)}٪`} tone={r.margin < 0 ? "text-danger" : "text-ok"} />}
               </div>
             </Card>
           ))}
@@ -85,15 +111,27 @@ export default function Inventory() {
   );
 }
 
+function Cell({ label, value, tone = "text-ink" }: { label: string; value: string; tone?: string }) {
+  return <div className="min-w-0"><div className="text-[11px] text-muted">{label}</div><div className={`truncate font-semibold tabular ${tone}`}>{value}</div></div>;
+}
+
 function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
+  const { user } = useAuth();
+  const seeCost = canSeeCost(user);
+  const canAdjust = inUnits(user, ["warehouse"]);
+  const canDetails = inUnits(user, ["purchasing", "warehouse"]);
+  const canPrice = inUnits(user, ["sales"]);
   const qc = useQueryClient();
   const toast = useToast();
   const [mode, setMode] = useState<"set" | "delta">("set");
   const [kind, setKind] = useState("adjust");
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
-  const [f, setF] = useState({ sku: row.sku, shelf: row.shelf, min_stock: String(row.min_stock), cost_price: String(toToman(row.cost_price) ?? 0) });
-  const moves = useQuery({ queryKey: ["erp-moves", row.id], queryFn: () => api.get<Page<Move>>("/erp/movements/", { product: row.id, page_size: 30 }) });
+  const [f, setF] = useState({ sku: row.sku, shelf: row.shelf, min_stock: String(row.min_stock), cost_price: String(toToman(row.cost_price ?? 0) ?? 0) });
+  const [below, setBelow] = useState(false);
+  const [show, setShow] = useState(row.is_active);   // انتشار انتخاب آگاهانه‌ی واحد فروش است؛ قیمت‌گذاری خودکار منتشر نمی‌کند
+  const [pr, setPr] = useState({ price: String(toToman(row.price) ?? 0), old_price: String(toToman(row.old_price ?? 0) ?? 0) });
+  const moves = useQuery({ queryKey: ["erp-moves", row.id], queryFn: () => api.get<Page<Move>>("/erp/movements/", { product: row.id, page_size: 30 }), enabled: inUnits(user, ["purchasing", "warehouse", "accounting"]) });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["erp-inventory"] });
     qc.invalidateQueries({ queryKey: ["erp-moves"] });
@@ -104,20 +142,51 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
     onSuccess: (r) => { toast(`موجودی جدید: ${num(r.stock)}`); setValue(""); setNote(""); refresh(); },
   });
   const save = useMutation({
-    mutationFn: () => api.patch(`/erp/inventory/${row.id}/`, { sku: f.sku, shelf: f.shelf, min_stock: Number(f.min_stock || 0), cost_price: toIntRial(f.cost_price) }),
+    mutationFn: () => api.patch(`/erp/inventory/${row.id}/`, { sku: f.sku, shelf: f.shelf, min_stock: Number(f.min_stock || 0), ...(seeCost ? { cost_price: toIntRial(f.cost_price) } : {}) }),
     onSuccess: () => { toast("ذخیره شد"); refresh(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
+  const savePrice = useMutation({
+    mutationFn: () => api.patch<{ below_cost?: boolean }>(`/erp/inventory/${row.id}/`, { price: toIntRial(pr.price), old_price: toIntRial(pr.old_price), is_active: show }),
+    onSuccess: (r) => {
+      if (r?.below_cost) { toast("ذخیره شد؛ اما قیمت فروش از قیمت تمام‌شده کمتر است (فروش با ضرر). با مدیر یا واحد خرید هماهنگ کنید.", "danger"); setBelow(true); }
+      else { toast("قیمت‌ها ذخیره شد"); setBelow(false); }
+      refresh(); qc.invalidateQueries({ queryKey: ["workbench"] }); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
   const err = fieldErrors(adj.error);
+  const salePrice = toIntRial(pr.price), consumer = toIntRial(pr.old_price);
+  const offPct = consumer > salePrice && salePrice > 0 ? Math.round((1 - salePrice / consumer) * 100) : 0;
   const needNote = kind === "damage" || kind === "supplier_return";
   return (
     <Sheet open onClose={onClose} title={row.name} wide>
       <div className="grid grid-cols-3 gap-2 text-center text-sm">
         <div className="rounded-xl bg-surface-2 p-2"><div className="text-xs text-muted">موجودی</div><b className="text-lg tabular">{row.stock == null ? "نامحدود" : num(row.stock)}</b></div>
-        <div className="rounded-xl bg-surface-2 p-2"><div className="text-xs text-muted">قیمت تمام‌شده</div><b className="tabular">{toman(row.cost_price, false)}</b></div>
-        <div className="rounded-xl bg-surface-2 p-2"><div className="text-xs text-muted">ارزش موجودی</div><b className="tabular">{toman(row.value, false)}</b></div>
+        {seeCost && row.cost_price != null && <div className="rounded-xl bg-surface-2 p-2"><div className="text-xs text-muted">قیمت تمام‌شده</div><b className="tabular">{toman(row.cost_price, false)}</b></div>}
+        {seeCost && row.value != null && <div className="rounded-xl bg-surface-2 p-2"><div className="text-xs text-muted">ارزش موجودی</div><b className="tabular">{toman(row.value, false)}</b></div>}
+        {!seeCost && <div className="rounded-xl bg-surface-2 p-2"><div className="text-xs text-muted">محل قفسه</div><b>{row.shelf || "—"}</b></div>}
       </div>
 
+      {canPrice && (
+        <>
+          <h3 className="mb-2 mt-5 text-sm font-semibold">قیمت‌گذاری (واحد فروش)</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="قیمت مصرف‌کننده" hint="قیمت مرجع روی بسته؛ مشتری صرفه‌جویی خود را نسبت به آن می‌بیند"><PriceInput value={pr.old_price} onChange={(v) => setPr({ ...pr, old_price: v })} /></Field>
+            <Field label="قیمت فروش" hint="قیمتی که مشتری پرداخت می‌کند"><PriceInput value={pr.price} onChange={(v) => setPr({ ...pr, price: v })} /></Field>
+          </div>
+          {below && <p className="mt-2 rounded-xl bg-danger/10 p-2 text-sm text-danger">هشدار: قیمت فروش پایین‌تر از قیمت تمام‌شده است و هر فروش ضرر دارد.</p>}
+          {offPct > 0 && <p className="mt-2 text-sm text-ok">مشتری {offPct}٪ تخفیف می‌گیرد؛ صرفه‌جویی {toman(consumer - salePrice)} در هر عدد.</p>}
+          {consumer > 0 && consumer <= salePrice && <p className="mt-2 text-xs text-warn">قیمت مصرف‌کننده باید از قیمت فروش بیشتر باشد تا تخفیف نمایش داده شود.</p>}
+          <label className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm ${show ? "border-ok/40 bg-ok/5" : "border-line"}`}>
+            <input type="checkbox" className="mt-0.5 size-4" checked={show} onChange={(e) => setShow(e.target.checked)} />
+            <span><b>منتشر در فروشگاه اینترنتی</b><span className="mt-0.5 block text-xs text-muted">
+              {show ? "مشتری این کالا را در سایت می‌بیند." : "کالا فقط در انبار می‌ماند و در سایت دیده نمی‌شود؛ هر زمان خواستید منتشرش کنید."}</span></span>
+          </label>
+          <Button className="mt-3" loading={savePrice.isPending} disabled={!salePrice} onClick={() => savePrice.mutate()}>{show ? "ذخیره و انتشار در سایت" : "ذخیره قیمت‌ها"}</Button>
+        </>
+      )}
+
+      {canAdjust && <>
       <h3 className="mb-2 mt-5 flex items-center gap-1.5 text-sm font-semibold"><SlidersHorizontal className="size-4" /> تعدیل موجودی</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="نوع">
@@ -138,16 +207,20 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
       </div>
       {adj.error && !Object.keys(err).length && <p className="mt-2 text-sm text-danger">{(adj.error as Error).message}</p>}
       <Button className="mt-3" loading={adj.isPending} disabled={value === "" || (needNote && !note.trim())} onClick={() => adj.mutate()}>ثبت تعدیل</Button>
+      </>}
 
+      {canDetails && <>
       <h3 className="mb-2 mt-6 text-sm font-semibold">مشخصات انبارداری</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="کد کالا / بارکد"><Input value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} dir="ltr" className="text-left" /></Field>
         <Field label="محل قفسه"><Input value={f.shelf} onChange={(e) => setF({ ...f, shelf: e.target.value })} placeholder="مثلا A-3" /></Field>
         <Field label="حد سفارش مجدد" hint="با رسیدن موجودی به این عدد، هشدار کمبود می‌گیرید"><Input type="number" value={f.min_stock} onChange={(e) => setF({ ...f, min_stock: e.target.value })} dir="ltr" className="text-left" /></Field>
-        <Field label="قیمت تمام‌شده (دستی)" hint="معمولا خودکار از فاکتور خرید به‌روز می‌شود"><PriceInput value={f.cost_price} onChange={(v) => setF({ ...f, cost_price: v })} /></Field>
+        {seeCost && <Field label="قیمت تمام‌شده (دستی)" hint="معمولا خودکار از فاکتور خرید به‌روز می‌شود"><PriceInput value={f.cost_price} onChange={(v) => setF({ ...f, cost_price: v })} /></Field>}
       </div>
       <Button className="mt-3" variant="secondary" loading={save.isPending} onClick={() => save.mutate()}>ذخیره مشخصات</Button>
+      </>}
 
+      {inUnits(user, ["purchasing", "warehouse", "accounting"]) && <>
       <h3 className="mb-2 mt-6 flex items-center gap-1.5 text-sm font-semibold"><History className="size-4" /> آخرین حرکت‌ها</h3>
       {moves.isLoading ? <Loading /> : !moves.data?.results.length ? <p className="text-sm text-muted">هنوز حرکتی ثبت نشده.</p> : (
         <div className="divide-y divide-line rounded-xl border border-line text-sm">
@@ -160,6 +233,7 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
           ))}
         </div>
       )}
+      </>}
     </Sheet>
   );
 }

@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
@@ -336,6 +336,10 @@ def my_store(request):
     """ثبت‌نام فروشگاه (POST)، مشاهده و ویرایش مشخصات (GET/PATCH) توسط مالک"""
     user: User = request.user
     store = user.stores.first()
+    if not store and getattr(user, "store_staff", None) and user.store_staff.is_active:
+        if request.method != "GET":
+            raise PermissionDenied("مشخصات فروشگاه را فقط مدیر فروشگاه ویرایش می‌کند.")
+        store = user.store_staff.store
     if request.method == "GET":
         return Response(StoreSerializer(store, context={"request": request}).data if store else None)
     if request.method == "POST":

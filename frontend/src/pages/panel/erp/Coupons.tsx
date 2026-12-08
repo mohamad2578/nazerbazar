@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import DateInput from "../../../components/JalaliDate";
 import { BadgePercent, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, PriceInput, Select, Sheet, Stat, useToast } from "../../../components/ui";
@@ -108,8 +109,8 @@ function CouponForm({ coupon, onClose, onDone }: { coupon: Coupon | null; onClos
         {f.kind === "percent" && <Field label="سقف تخفیف (تومان، اختیاری)" hint="مثلا ۱۰٪ تا حداکثر ۵۰٬۰۰۰ تومان"><PriceInput value={f.max_discount} onChange={(v) => setF({ ...f, max_discount: v })} /></Field>}
         <Field label="حداقل مبلغ خرید (تومان، اختیاری)"><PriceInput value={f.min_order} onChange={(v) => setF({ ...f, min_order: v })} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="شروع اعتبار"><Input type="date" value={f.starts_on} onChange={(e) => setF({ ...f, starts_on: e.target.value })} dir="ltr" /></Field>
-          <Field label="پایان اعتبار" error={err.ends_on}><Input type="date" value={f.ends_on} onChange={(e) => setF({ ...f, ends_on: e.target.value })} dir="ltr" /></Field>
+          <Field label="شروع اعتبار"><DateInput value={f.starts_on} onChange={(v) => setF({ ...f, starts_on: v })} /></Field>
+          <Field label="پایان اعتبار" error={err.ends_on}><DateInput value={f.ends_on} onChange={(v) => setF({ ...f, ends_on: v })} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="سقف کل استفاده" hint="خالی = نامحدود"><Input value={f.usage_limit} onChange={(e) => setF({ ...f, usage_limit: e.target.value })} inputMode="numeric" dir="ltr" className="text-left" /></Field>

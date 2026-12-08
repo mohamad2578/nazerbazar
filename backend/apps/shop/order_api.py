@@ -13,13 +13,21 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.models import Role, User
+from apps.core.scoping import store_of
 from apps.core.utils import normalize_mobile
 from apps.core.views import ScopedModelViewSet
 from apps.orgs.models import Store
 
-from . import order_services, payments, wallet
+from . import order_services, payments, staff, wallet
 from .commerce import UserAddress, WalletTx
 from .orders import Order
+
+
+def order_unit(user, order) -> str | None:
+    """واحدِ کاربر در فروشگاهِ این سفارش، فقط برای فروشگاه ویژه (وگرنه None)."""
+    from . import staff
+
+    return staff.unit_of(user, order.store) if order.store.is_featured else None
 
 
 class OrderItemSerializer(serializers.Serializer):
@@ -61,6 +69,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "savings", "payment_method", "payment_method_display", "payment_status", "payment_status_display",
             "status", "status_display", "store_note", "created_at", "items", "events", "payment_url",
             "courier", "courier_name", "courier_mobile", "assigned_at", "picked_at", "delivered_at",
+            "approved_at", "finance_checked_at", "finance_note",
         ]
 
     def to_representation(self, instance):
@@ -73,6 +82,12 @@ class OrderSerializer(serializers.ModelSerializer):
             phone = data.get("customer_phone") or ""
             data["customer_phone"] = phone[:4] + "***" + phone[-2:] if len(phone) > 6 else ""
             data["courier_mobile"] = ""
+        elif user and user.is_authenticated and user.role == "store" and order_unit(user, instance) == "warehouse":
+            # واحد انبار فقط اقلام و تعداد را می‌بیند، نه قیمت‌ها و مبالغ
+            for k in ("total", "discount", "tax", "delivery_fee", "coupon_discount", "list_total", "savings"):
+                data[k] = None
+            for it in data.get("items", []):
+                it["price"] = it["list_price"] = it["line_total"] = None
         return data
 
     def get_events(self, o):
@@ -111,7 +126,16 @@ class OrderViewSet(ScopedModelViewSet):
 
     def get_queryset(self):
         # سفارش پرداخت‌نشده‌ی اینترنتی هنوز سفارش فروشگاه نیست
-        return super().get_queryset().exclude(status=Order.Status.AWAITING_PAYMENT)
+        qs = super().get_queryset().exclude(status=Order.Status.AWAITING_PAYMENT)
+        u = self.request.user
+        store = store_of(u)
+        if store and store.is_featured:
+            unit = staff.unit_of(u, store)
+            if unit == "purchasing" or unit is None:
+                return qs.none()
+            if unit == "warehouse":     # انبار فقط سفارش‌های تاییدشده‌ی واحد فروش را می‌بیند
+                qs = qs.exclude(status=Order.Status.NEW)
+        return qs
 
     def create(self, request, *args, **kwargs):
         raise ValidationError({"detail": "ثبت سفارش از صفحه فروشگاه در سایت عمومی انجام می‌شود."})
@@ -131,6 +155,23 @@ class OrderViewSet(ScopedModelViewSet):
         """داده فاکتور رسمی یک سفارش برای فروشنده (مشخصات فروشنده/خریدار، اقلام، مالیات و ارسال)."""
         return Response(invoice_payload(self.get_object()))
 
+    @action(detail=True)
+    def documents(self, request, pk=None):
+        """سه سند هر خرید: ?kind=customer|finance|warehouse — هر واحد فقط سند مربوط به خودش را می‌گیرد."""
+        from . import order_documents
+
+        return Response(order_documents.build(self.get_object(), request.user, request.query_params.get("kind", "customer")))
+
+    @action(detail=True, methods=["post"], url_path="finance-review")
+    def finance_review(self, request, pk=None):
+        """بررسی و تایید فاکتور توسط واحد مالی؛ {note, checked: bool}"""
+        from . import order_documents
+
+        order = self.get_object()
+        order_documents.finance_review(order, request.user, bool(request.data.get("checked", True)), str(request.data.get("note") or ""))
+        order.refresh_from_db()
+        return Response(self.get_serializer(order).data)
+
     @action(detail=False)
     def summary(self, request):
         """شمارنده‌ها و فروش تحویل‌شده برای نشان‌های کارتابل سفارش."""
@@ -143,6 +184,9 @@ class OrderViewSet(ScopedModelViewSet):
             revenue=Sum("total", filter=Q(status=Order.Status.DELIVERED)),
         )
         agg["revenue"] = agg["revenue"] or 0
+        store = store_of(request.user)
+        if store and store.is_featured and staff.unit_of(request.user, store) == "warehouse":
+            agg["revenue"] = None       # انبار مبلغ فروش را نمی‌بیند
         return Response(agg)
 
 

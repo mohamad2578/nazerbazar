@@ -42,10 +42,19 @@ class MeSerializer(serializers.ModelSerializer):
 
     def get_store(self, u):
         s = u.stores.select_related("union").prefetch_related("covered_unions").first()
+        unit = None
+        if not s:
+            member = getattr(u, "store_staff", None)
+            if member and member.is_active:
+                s = member.store
+                unit = {"unit": member.unit, "is_head": member.is_head}
+        else:
+            unit = {"unit": "manager", "is_head": False}
         if not s:
             return None
         return {"id": s.pk, "name": s.name, "status": s.status, "status_display": s.get_status_display(),
-                "status_reason": s.status_reason, "union_name": s.union_display, "is_featured": s.is_featured}
+                "status_reason": s.status_reason, "union_name": s.union_display, "is_featured": s.is_featured,
+                "unit": unit["unit"], "is_head": unit["is_head"]}
 
     def get_is_courier(self, u):
         return u.courier_profile.is_active if hasattr(u, "courier_profile") else False

@@ -73,7 +73,7 @@ export default function Inventory() {
         </div>
       </div>
       {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : !rows.length ? (
-        <Card><Empty title="کالایی پیدا نشد" icon={<Package className="size-7" />}>با «کالای جدید» کالا تعریف کنید و با «ثبت خرید» موجودی بدهید.</Empty></Card>
+        <Card><Empty title="کالایی پیدا نشد" icon={<Package className="size-7" />}>{status || q ? "فیلتر یا جستجو را تغییر دهید." : "با «کالای جدید» کالا تعریف کنید و با «ثبت خرید» موجودی بدهید."}</Empty></Card>
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (
@@ -175,7 +175,7 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
             <Field label="قیمت فروش" hint="قیمتی که مشتری پرداخت می‌کند"><PriceInput value={pr.price} onChange={(v) => setPr({ ...pr, price: v })} /></Field>
           </div>
           {below && <p className="mt-2 rounded-xl bg-danger/10 p-2 text-sm text-danger">هشدار: قیمت فروش پایین‌تر از قیمت تمام‌شده است و هر فروش ضرر دارد.</p>}
-          {offPct > 0 && <p className="mt-2 text-sm text-ok">مشتری {offPct}٪ تخفیف می‌گیرد؛ صرفه‌جویی {toman(consumer - salePrice)} در هر عدد.</p>}
+          {offPct > 0 && <p className="mt-2 text-sm text-ok">مشتری {num(offPct)}٪ تخفیف می‌گیرد؛ صرفه‌جویی {toman(consumer - salePrice)} در هر عدد.</p>}
           {consumer > 0 && consumer <= salePrice && <p className="mt-2 text-xs text-warn">قیمت مصرف‌کننده باید از قیمت فروش بیشتر باشد تا تخفیف نمایش داده شود.</p>}
           <label className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-sm ${show ? "border-ok/40 bg-ok/5" : "border-line"}`}>
             <input type="checkbox" className="mt-0.5 size-4" checked={show} onChange={(e) => setShow(e.target.checked)} />

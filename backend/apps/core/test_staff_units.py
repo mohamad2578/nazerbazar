@@ -481,3 +481,24 @@ class StaffUnitTests(Base):
         self.assertEqual(self.c(self.u["sales"]).post(f"/api/erp/staff/{m.pk}/password/", {"password": "Zxcvbnm123"}, format="json").status_code, 403)
         self.assertEqual(self.c(self.owner).post(f"/api/erp/staff/{m.pk}/password/", {"password": "Zxcvbnm123"}, format="json").status_code, 200)
         self.assertTrue(User.objects.get(pk=self.u["warehouse"].pk).check_password("Zxcvbnm123"))
+
+    def test_audit_fixes(self):
+        from apps.shop.erp import StoreStaff
+        from apps.shop.orders import Order
+        # ۱) کارمند خرید (غیرسرپرست) موجودی را از فرم کالا تغییر نمی‌دهد
+        StoreStaff.objects.filter(user=self.u["purchasing"]).update(is_head=False)
+        r = self.c(User.objects.get(pk=self.u["purchasing"].pk)).patch(f"/api/shop-products/{self.rice.pk}/", {"stock": 0}, format="json")
+        self.assertEqual(r.status_code, 403, getattr(r, "data", None))
+        StoreStaff.objects.filter(user=self.u["purchasing"]).update(is_head=True)
+        # ۶) انبار فاکتور فروش (با قیمت) را نمی‌بیند
+        self._buy(qty=5)
+        o = Order.objects.create(store=self.fs, customer=self.buyer, customer_name="x", customer_phone="09120000000", total=100,
+                                 status="confirmed", delivery="delivery", payment_method="online")
+        self.assertEqual(self.c(self.u["warehouse"]).get(f"/api/orders/{o.pk}/invoice/").status_code, 403)
+        # ۳) کالا با سفارش باز حذف نمی‌شود
+        from apps.shop.orders import OrderItem
+        OrderItem.objects.create(order=o, product=self.rice, name="n", price=1, quantity=1)
+        r = self.c(self.u["purchasing"]).delete(f"/api/erp/inventory/{self.rice.pk}/", {"reason": "x"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        # ۴) حذف قدیمی کالای ویژه ممنوع است
+        self.assertEqual(self.c(self.owner).delete(f"/api/shop-products/{self.rice.pk}/").status_code, 400)

@@ -110,11 +110,13 @@ class InsightsTests(Base):
         self.assertEqual(dup.status_code, 400)
         self.assertEqual(self.mgr.post("/api/erp/coupons/", {"code": "BIG", "kind": "percent", "value": 150}, format="json").status_code, 400)
         self.assertEqual(self.mgr.post("/api/erp/coupons/", {"code": "a b!", "kind": "percent", "value": 5}, format="json").status_code, 400)
-        used = self.order(coupon="PRE")
+        # کدی که کل سبد را صفر کند به درگاه نمی‌رود و با پیام روشن رد می‌شود
+        self.assertEqual(self.order(coupon="PRE").status_code, 400)
+        used = self.order(qty=3, coupon="PRE")
         self.assertEqual(used.status_code, 201)
         self.pay(used.data)
         cid = [c for c in self.mgr.get("/api/erp/coupons/").data if c["code"] == "PRE"][0]
-        self.assertEqual((cid["used"], cid["discount_given"]), (1, 1_000_000))
+        self.assertEqual((cid["used"], cid["discount_given"]), (1, 2_000_000))
         self.assertEqual(self.mgr.delete(f"/api/erp/coupons/{cid['id']}/").status_code, 400)  # استفاده‌شده حذف نمی‌شود
         self.assertEqual(self.mgr.patch(f"/api/erp/coupons/{cid['id']}/", {"is_active": False}, format="json").status_code, 200)
         # مالک فروشگاه دیگر کد این فروشگاه را نمی‌بیند

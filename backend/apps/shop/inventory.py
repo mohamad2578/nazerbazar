@@ -166,8 +166,11 @@ def void_purchase(inv: PurchaseInvoice, *, by=None, reason: str = "") -> Purchas
         cur = p.stock or 0
         if cur < it.qty:
             raise ValidationError({"detail": f"«{p.name}» بخشی از این خرید فروخته شده است (موجودی {cur}، خرید {it.qty}). ابطال ممکن نیست."})
-    for it in inv.items.select_related("product"):
-        mv = StockMovement.objects.filter(ref=f"PI{inv.pk}", product_id=it.product_id, kind=Kind.PURCHASE).order_by("id").first()
+    moves: dict[int, list] = {}
+    for m in StockMovement.objects.filter(ref=f"PI{inv.pk}", kind=Kind.PURCHASE).order_by("id"):
+        moves.setdefault(m.product_id, []).append(m)
+    for it in inv.items.select_related("product").order_by("id"):
+        mv = moves.get(it.product_id, [None]).pop(0) if moves.get(it.product_id) else None
         landed = mv.unit_cost if mv else it.unit_cost
         p = ShopProduct.objects.select_for_update().get(pk=it.product_id)
         cur = p.stock or 0

@@ -69,7 +69,12 @@ def _coord(v, lo: float, hi: float):
 def expire_unpaid_orders(store: Store | None = None, limit: int = 100) -> int:
     """سفارش‌های اینترنتی پرداخت‌نشده‌ی قدیمی‌تر از مهلت را لغو و موجودی‌شان را آزاد می‌کند (دسته‌ای، با سقف)."""
     cutoff = timezone.now() - UNPAID_TTL
-    qs = Order.objects.filter(status=Order.Status.AWAITING_PAYMENT, created_at__lt=cutoff)
+    from .commerce import Payment
+
+    # سفارشی که همین حالا پرداختش در درگاه در جریان است (۱۵ دقیقه‌ی اخیر) لغو نمی‌شود
+    live = Payment.objects.filter(status=Payment.Status.PENDING, created_at__gte=timezone.now() - timedelta(minutes=15),
+                                  order__isnull=False).values("order_id")
+    qs = Order.objects.filter(status=Order.Status.AWAITING_PAYMENT, created_at__lt=cutoff).exclude(pk__in=live)
     if store is not None:
         qs = qs.filter(store=store)
     n = 0
@@ -89,6 +94,8 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
     if not rows and not bundles:
         raise ValidationError({"items": "سبد خرید خالی است."})
     expire_unpaid_orders(store)
+    if Order.objects.filter(customer=customer, store=store, status=Order.Status.AWAITING_PAYMENT).count() >= 5:
+        raise ValidationError({"items": "چند سفارش پرداخت‌نشده دارید؛ ابتدا آن‌ها را پرداخت یا لغو کنید (در «سفارش‌های من»)."})
 
     # ── اقلام درخواستی (کالاهای تکی + اجزای بسته‌ها) ──
     singles = {pk: min(MAX_QTY, q) for pk, q in _qty_map(rows, "product").items()}
@@ -219,6 +226,8 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
     order.discount, order.tax, order.delivery_fee = discount, tax, fee
     order.coupon, order.coupon_code, order.coupon_discount = coupon, coupon.code if coupon else "", coupon_discount
     order.total = goods + tax + fee
+    if method == Order.Payment.ONLINE and order.total < 1_000:
+        raise ValidationError({"items": "مبلغ سفارش برای پرداخت اینترنتی بسیار کم است."})
     order.save(update_fields=["discount", "tax", "delivery_fee", "total", "invoice_no", "coupon", "coupon_code", "coupon_discount"])
 
     for pid, qty in need.items():
@@ -292,10 +301,20 @@ def mark_order_paid(order: Order, paid_amount: int = 0) -> None:
 
 
 def _restore_stock(order: Order) -> None:
+    """فقط همان مقداری که هنگام ثبت سفارش از انبار کسر شده برمی‌گردد (دفتر انبار مرجع است)."""
+    from .erp import StockMovement
+
+    K = StockMovement.Kind
+    rows = StockMovement.objects.filter(ref=order.code, kind__in=(K.SALE, K.SALE_CANCEL)).values_list("product_id", "kind", "qty")
+    left: dict[int, int] = {}
+    for pid, kind, qty in rows:
+        left[pid] = left.get(pid, 0) + (-qty if kind == K.SALE else -qty)
     for it in order.items.select_related("product"):
         p = it.product
-        if p and p.stock is not None:
-            inventory.record(p.pk, it.quantity, inventory.Kind.SALE_CANCEL, ref=order.code,
+        give = min(it.quantity, left.get(p.pk, 0)) if p else 0
+        if give > 0:
+            left[p.pk] -= give
+            inventory.record(p.pk, give, inventory.Kind.SALE_CANCEL, ref=order.code,
                              unit_cost=it.cost_price or None, note=f"لغو سفارش {order.code}")
 
 
@@ -349,6 +368,9 @@ def change_order_status(order: Order, actor: User, status: str, note: str = "") 
 
         staff.check_transition(actor, order, status)     # فروشگاه ویژه: هر مرحله با واحد خودش
 
+    if (status == Order.Status.DELIVERED and not is_customer and order.status == Order.Status.READY
+            and order.delivery == Order.Delivery.DELIVERY and order.courier_id):
+        raise ValidationError({"status": "سفارشی که پیک دارد باید اول «در مسیر» شود و بعد تحویل داده شود."})
     order.status = status
     if status == Order.Status.CONFIRMED and not is_customer:
         order.approved_by, order.approved_at = actor, timezone.now()

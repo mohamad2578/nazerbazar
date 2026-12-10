@@ -4,6 +4,7 @@
 تلفن مشتری را نمی‌بینند (`OrderSerializer.to_representation`). منطق ثبت و تغییر وضعیت در `order_services.py` است.
 """
 from django.db.models import Count, Q, Sum
+from django.utils import timezone
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -89,6 +90,9 @@ class OrderSerializer(serializers.ModelSerializer):
                 data[k] = None
             for it in data.get("items", []):
                 it["price"] = it["list_price"] = it["line_total"] = None
+        if user and user.is_authenticated and instance.customer_id == user.pk and not store_of(user):
+            data.pop("finance_note", None)
+            data.pop("finance_checked_at", None)
         return data
 
     def get_events(self, o):
@@ -154,7 +158,10 @@ class OrderViewSet(ScopedModelViewSet):
     @action(detail=True)
     def invoice(self, request, pk=None):
         """داده فاکتور رسمی یک سفارش برای فروشنده (مشخصات فروشنده/خریدار، اقلام، مالیات و ارسال)."""
-        return Response(invoice_payload(self.get_object()))
+        order = self.get_object()
+        if order.store.is_featured and staff.unit_of(request.user, order.store) not in (staff.MANAGER, "sales", "accounting"):
+            raise PermissionDenied("فاکتور فروش برای واحد شما در دسترس نیست؛ برگه‌ی انبار را ببینید.")
+        return Response(invoice_payload(order))
 
     @action(detail=True)
     def documents(self, request, pk=None):
@@ -246,7 +253,10 @@ def place_order(request, pk):
 def my_orders(request):
     """۵۰ سفارش اخیر مشتری (همه فروشگاه‌ها) همراه اقلام، تخفیف، پرداخت و وضعیت پیک."""
     qs = Order.objects.filter(customer=request.user).select_related("store", "courier__user").prefetch_related("items", "events")
-    return Response(OrderSerializer(qs[:50], many=True).data)
+    rows = OrderSerializer(qs[:50], many=True).data
+    for r in rows:
+        r.pop("finance_note", None), r.pop("finance_checked_at", None)
+    return Response(rows)
 
 
 @api_view(["POST"])
@@ -264,7 +274,9 @@ def cancel_my_order(request, code):
 def my_order_invoice(request, code):
     """داده فاکتور یک سفارش برای چاپ توسط مشتری (فقط سفارش خودش)."""
     order = get_object_or_404(Order, code=code.upper(), customer=request.user)
-    return Response(invoice_payload(order))
+    data = invoice_payload(order)
+    data.pop("finance_note", None), data.pop("finance_checked_at", None)
+    return Response(data)
 
 
 @api_view(["POST"])
@@ -274,6 +286,9 @@ def pay_my_order(request, code):
     order = get_object_or_404(Order, code=code.upper(), customer=request.user)
     if order.status != Order.Status.AWAITING_PAYMENT:
         raise ValidationError({"detail": "این سفارش در انتظار پرداخت نیست."})
+    if order.created_at < timezone.now() - order_services.UNPAID_TTL:
+        order_services.release_unpaid_order(order, "مهلت پرداخت تمام شد")
+        raise ValidationError({"detail": "مهلت پرداخت این سفارش تمام شده است؛ سفارش را دوباره ثبت کنید."})
     _, url = payments.start(request.user, order.total, "order", f"{_callback_url(request)}?order={order.code}",
                             order=order, description=f"سفارش {order.code}", store=order.store)
     order.payment_url = url

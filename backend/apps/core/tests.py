@@ -1539,6 +1539,8 @@ class FeaturedShopTests(Base):
 
         o = self.order(items=[{"product": self.oil.pk, "quantity": 5}], payment_method="online")
         Order.objects.filter(code=o.data["code"]).update(created_at=timezone.now() - timedelta(hours=1))
+        from apps.shop.commerce import Payment
+        Payment.objects.update(created_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(self.order(user=User.objects.create_user("09126660002"),
                                     items=[{"product": self.oil.pk, "quantity": 5}]).status_code, 201)
 
@@ -2201,10 +2203,13 @@ class AuditHardeningTests(Base):
         o = self.order(items=[{"product": self.p.pk, "quantity": 5}]).data
         self.assertEqual(ShopProduct.objects.get(pk=self.p.pk).stock, 15)
         Order.objects.filter(code=o["code"]).update(created_at=timezone.now() - timedelta(hours=2))
+        from apps.shop.commerce import Payment
+        Payment.objects.update(created_at=timezone.now() - timedelta(hours=2))
         APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/")                   # مشاهده ویترین هم کافی است
         self.assertEqual(ShopProduct.objects.get(pk=self.p.pk).stock, 20)
         o2 = self.order(items=[{"product": self.p.pk, "quantity": 4}]).data
         Order.objects.filter(code=o2["code"]).update(created_at=timezone.now() - timedelta(hours=2))
+        Payment.objects.update(created_at=timezone.now() - timedelta(hours=2))
         call_command("daily_jobs")
         self.assertEqual(ShopProduct.objects.get(pk=self.p.pk).stock, 20)
         self.assertEqual(Order.objects.get(code=o2["code"]).status, "canceled")

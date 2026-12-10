@@ -159,9 +159,14 @@ def inventory_list(request):
 def inventory_update(request, pk):
     """ویرایش مشخصات کالا. کد/قفسه/حد سفارش: خرید و انبار؛ قیمت فروش و مصرف‌کننده: فقط فروش؛ قیمت تمام‌شده: خرید و حسابداری."""
     store = featured_store(request)
-    p = get_object_or_404(ShopProduct, pk=pk, store=store, archived_at__isnull=True)
-    if request.method == "DELETE":
-        return _delete_product(request, store, p)
+    with transaction.atomic():
+        p = get_object_or_404(ShopProduct.objects.select_for_update(), pk=pk, store=store, archived_at__isnull=True)
+        if request.method == "DELETE":
+            return _delete_product(request, store, p)
+        return _update_product(request, store, p)
+
+
+def _update_product(request, store, p):
     d = request.data
     me = request.user
     for f, perm in (("sku", "catalog.details"), ("shelf", "catalog.details"), ("min_stock", "catalog.details"),
@@ -184,7 +189,8 @@ def inventory_update(request, pk):
         p.min_stock = _int(d["min_stock"], "min_stock", maximum=MAX_QTY)
     if "cost_price" in d:
         p.cost_price = _int(d["cost_price"], "cost_price")
-    p.save(update_fields=["sku", "shelf", "min_stock", "cost_price", "price", "old_price", "is_active", "updated_at"])
+    sent = [f for f in ("sku", "shelf", "min_stock", "cost_price", "price", "old_price", "is_active") if f in d]
+    p.save(update_fields=[*sent, "updated_at"])
     # قیمت خرید از فروش پنهان است؛ فقط یک پرچم برمی‌گردد تا فروش بداند قیمتش زیر قیمت تمام‌شده است
     return Response({"ok": True, "below_cost": bool(p.cost_price and p.price and p.price < p.cost_price)})
 
@@ -200,6 +206,10 @@ def _delete_product(request, store, p):
         raise ValidationError({"reason": "دلیل حذف را بنویسید."})
     if p.bundle_items.exists():
         raise ValidationError({"detail": "این کالا در یک «بسته پیشنهادی» است؛ اول آن را از بسته بردارید."})
+    from .orders import Order, OrderItem
+
+    if OrderItem.objects.filter(product=p, order__status__in=Order.OPEN_STATUSES).exists():
+        raise ValidationError({"detail": "این کالا در سفارش‌های باز است؛ بعد از تحویل یا لغو آن سفارش‌ها حذفش کنید."})
     has_history = p.purchase_items.exists() or p.order_items.exists() or p.movements.exists()
     with transaction.atomic():
         if not has_history:
@@ -216,7 +226,7 @@ def _delete_product(request, store, p):
 def inventory_adjust(request, pk):
     """تعدیل موجودی: {mode: set|delta, value, kind: adjust|damage|supplier_return|opening, note}
     کارمند انبار فقط ضایعات ثبت می‌کند؛ تعدیل و انبارگردانی با سرپرست انبار یا مدیر است."""
-    p = get_object_or_404(ShopProduct, pk=pk, store=featured_store(request))
+    p = get_object_or_404(ShopProduct, pk=pk, store=featured_store(request), archived_at__isnull=True)
     d = request.data
     if (d.get("kind") or "adjust") != "damage" and staff.unit_of(request.user) != staff.MANAGER and not staff.is_head(request.user):
         raise PermissionDenied("تعدیل موجودی فقط با سرپرست انبار یا مدیر فروشگاه است؛ کارمند انبار فقط ضایعات ثبت می‌کند.")
@@ -326,6 +336,8 @@ class SupplierViewSet(viewsets.ModelViewSet):
         d = request.data
         inv = (PurchaseInvoice.objects.filter(pk=_int(d.get("invoice"), "invoice", maximum=2**31 - 1), store=store, supplier=sup).first()
                if d.get("invoice") else None)
+        if d.get("invoice") and inv is None:
+            raise ValidationError({"invoice": "فاکتور انتخاب‌شده برای این تامین‌کننده یافت نشد."})
         pay = inventory.pay_supplier(store, sup, _int(d.get("amount"), "amount", default=None, minimum=1), date=_date(d.get("date")),
                                      invoice=inv, method=d.get("method") or "", note=d.get("note") or "")
         return Response({"id": pay.pk, **erp_reports.supplier_balances(store)[sup.pk]}, status=201)

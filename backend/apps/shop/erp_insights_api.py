@@ -230,7 +230,12 @@ def stocktake_view(request):
     store = featured_store(request)
     if staff.unit_of(request.user, store) != staff.MANAGER and not staff.is_head(request.user):
         raise PermissionDenied("انبارگردانی را فقط سرپرست واحد یا مدیر فروشگاه ثبت می‌کند.")
-    return Response(erp_analytics.stocktake(store, counts, by=request.user, note=str(d.get("note") or "")))
+    res = erp_analytics.stocktake(store, counts, by=request.user, note=str(d.get("note") or ""))
+    if not staff.can_see_cost(request.user):
+        for k in ("shortage_value", "surplus_value"):
+            if k in res:
+                res[k] = None
+    return Response(res)
 
 
 @api_view(["GET"])
@@ -238,6 +243,8 @@ def stocktake_view(request):
 def export_insights(request, name):
     """خروجی CSV: customers | reorder | products | aging"""
     need = {"customers": "crm", "reorder": "stocktake", "products": "insights", "aging": "insights"}.get(name)
+    if name == "reorder" and not staff.can(request.user, "stocktake") and staff.can(request.user, "insights"):
+        need = "insights"
     store = featured_store(request, need) if need else featured_store(request)
     start, end = _range(request)
     out = HttpResponse(content_type="text/csv; charset=utf-8")

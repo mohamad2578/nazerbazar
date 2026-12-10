@@ -173,6 +173,8 @@ class MyShopProductViewSet(ScopedModelViewSet):
 
         if instance.store.is_featured and staff.unit_of(self.request.user, instance.store) != staff.MANAGER:
             raise PermissionDenied("حذف کالا فقط با مدیر فروشگاه است.")
+        if instance.store.is_featured:
+            raise ValidationError({"detail": "حذف کالای فروشگاه ویژه از صفحه «موجودی انبار» (با ثبت دلیل) انجام می‌شود تا سابقه‌ی انبار از بین نرود."})
         super().perform_destroy(instance)
 
     def perform_create(self, serializer):
@@ -209,6 +211,10 @@ class MyShopProductViewSet(ScopedModelViewSet):
         new_stock = None
         if instance.store.is_featured and "stock" in serializer.validated_data:
             # تغییر موجودی در فروشگاه ویژه فقط از طریق دفتر انبار (تعدیل) انجام می‌شود
+            from . import staff
+
+            if staff.unit_of(self.request.user, instance.store) != staff.MANAGER and not staff.is_head(self.request.user):
+                raise PermissionDenied("تغییر موجودی با سرپرست واحد یا مدیر فروشگاه است.")
             wanted = serializer.validated_data.pop("stock")
             if wanted is not None and wanted != instance.stock:
                 new_stock = wanted

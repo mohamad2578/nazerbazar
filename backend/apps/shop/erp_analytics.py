@@ -221,7 +221,7 @@ def stocktake(store, counts: list[dict], by=None, note: str = "") -> dict:
 
     changed, shortage, surplus = 0, 0, 0
     for row in counts:
-        p = ShopProduct.objects.filter(store=store, pk=row["product"]).first()
+        p = ShopProduct.objects.filter(store=store, pk=row["product"], archived_at__isnull=True).first()
         if not p or p.stock is None:
             continue
         diff = row["counted"] - p.stock

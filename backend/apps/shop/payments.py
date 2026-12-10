@@ -187,4 +187,8 @@ def _on_failed(payment: Payment) -> None:
     from . import order_services
 
     if payment.order_id:
+        # اگر پرداخت دیگری برای همین سفارش در جریان یا موفق است، سفارش لغو نمی‌شود
+        if Payment.objects.filter(order_id=payment.order_id).exclude(pk=payment.pk).filter(
+                status__in=(Payment.Status.PENDING, Payment.Status.PAID)).exists():
+            return
         order_services.release_unpaid_order(payment.order, "پرداخت ناموفق")

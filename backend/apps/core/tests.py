@@ -2210,7 +2210,9 @@ class AuditHardeningTests(Base):
         o2 = self.order(items=[{"product": self.p.pk, "quantity": 4}]).data
         Order.objects.filter(code=o2["code"]).update(created_at=timezone.now() - timedelta(hours=2))
         Payment.objects.update(created_at=timezone.now() - timedelta(hours=2))
-        call_command("daily_jobs")
+        from unittest import mock
+        with mock.patch("apps.shop.payments.recheck_pending", return_value=0):    # درگاه آزمایشی همه‌چیز را «پرداخت‌شده» می‌داند
+            call_command("daily_jobs")
         self.assertEqual(ShopProduct.objects.get(pk=self.p.pk).stock, 20)
         self.assertEqual(Order.objects.get(code=o2["code"]).status, "canceled")
 

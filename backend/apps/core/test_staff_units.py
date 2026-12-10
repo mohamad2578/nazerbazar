@@ -502,3 +502,20 @@ class StaffUnitTests(Base):
         self.assertEqual(r.status_code, 400)
         # ۴) حذف قدیمی کالای ویژه ممنوع است
         self.assertEqual(self.c(self.owner).delete(f"/api/shop-products/{self.rice.pk}/").status_code, 400)
+
+    def test_recheck_pending_payments_completes_paid_order(self):
+        """پرداخت معلق (مثلا خطای لحظه‌ای هنگام بازگشت) با بازپرسی از درگاه تکمیل می‌شود."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.shop import payments
+        from apps.shop.commerce import Payment
+        from apps.shop.orders import Order
+        r = self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", {
+            "items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8", "lng": "48.5",
+            "payment_method": "online"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        Payment.objects.update(created_at=timezone.now() - timedelta(minutes=20))
+        self.assertEqual(payments.recheck_pending(), 1)
+        self.assertEqual(Order.objects.get(code=r.data["code"]).payment_status, "paid")

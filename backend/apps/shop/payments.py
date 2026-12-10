@@ -143,7 +143,8 @@ def _verify_remote(payment: Payment) -> tuple[bool, str, str]:
 @transaction.atomic
 def verify(authority: str, ok: bool) -> Payment | None:
     """تایید پرداخت پس از بازگشت از درگاه؛ نتیجه idempotent است (بازگشت دوباره اثر دوباره ندارد)."""
-    payment = Payment.objects.select_for_update().select_related("store__finance").filter(authority=authority).first()
+    # PostgreSQL: قفل ردیف روی join بیرونی (store/finance می‌توانند null باشند) خطا می‌دهد؛ فقط خود ردیف پرداخت قفل می‌شود
+    payment = Payment.objects.select_for_update(of=("self",)).select_related("store__finance").filter(authority=authority).first()
     if not payment:
         return None
     if payment.status != Payment.Status.PENDING:
@@ -192,3 +193,23 @@ def _on_failed(payment: Payment) -> None:
                 status__in=(Payment.Status.PENDING, Payment.Status.PAID)).exists():
             return
         order_services.release_unpaid_order(payment.order, "پرداخت ناموفق")
+
+
+def recheck_pending(min_age_minutes: int = 5, max_age_hours: int = 72) -> int:
+    """پرداخت‌های معلق را دوباره از درگاه می‌پرسد (پرداخت موفقی که هنگام بازگشت تایید نشده بود، تکمیل می‌شود).
+    فقط پرداخت‌های بین چند دقیقه تا ۷۲ ساعت پیش؛ خروجی: تعداد پرداخت‌های تعیین‌تکلیف‌شده."""
+    from datetime import timedelta
+
+    now = timezone.now()
+    done = 0
+    qs = Payment.objects.filter(status=Payment.Status.PENDING, created_at__lte=now - timedelta(minutes=min_age_minutes),
+                                created_at__gte=now - timedelta(hours=max_age_hours)).exclude(authority="")
+    for p in qs[:200]:
+        try:
+            r = verify(p.authority, True)
+        except Exception:  # noqa: BLE001
+            log.exception("recheck payment %s failed", p.pk)
+            continue
+        if r and r.status != Payment.Status.PENDING:
+            done += 1
+    return done

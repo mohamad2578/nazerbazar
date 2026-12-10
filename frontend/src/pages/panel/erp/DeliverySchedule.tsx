@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, PageHeader, Sheet, useToast } from "../../../components/ui";
+import { Badge, Button, Card, cx, ErrorBox, Field, Input, Loading, PageHeader, Sheet, useToast } from "../../../components/ui";
 import DateInput, { jalaliLabel } from "../../../components/JalaliDate";
 import { api } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
@@ -18,12 +18,30 @@ type Overview = {
 // ترتیب نمایش هفته‌ی ایرانی: شنبه تا جمعه (weekday پایتون: دوشنبه=۰ … یکشنبه=۶)
 const WEEK_ORDER = [5, 6, 0, 1, 2, 3, 4];
 
+const fa = (t: string) => t.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]);
+/** ساعت‌های هر ۳۰ دقیقه از ۰۶:۰۰ تا ۲۳:۳۰ */
+const TIMES = Array.from({ length: 36 }, (_, i) => { const m = 6 * 60 + i * 30; return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; });
+const addMin = (t: string, mins: number) => { const [h, m] = t.split(":").map(Number); const x = Math.min(23 * 60 + 59, h * 60 + m + mins); return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
+const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** انتخاب ساعت با فهرست کشویی (به‌جای تایپ ساعت) */
+function TimeSelect({ value, onChange, className }: { value: string; onChange: (v: string) => void; className?: string }) {
+  const opts = value && !TIMES.includes(value) ? [value, ...TIMES] : TIMES;
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={cx("h-11 rounded-xl border border-line bg-surface px-2 text-sm tabular", className)}>
+      <option value="">ساعت…</option>
+      {opts.map((t) => <option key={t} value={t}>{fa(t)}</option>)}
+    </select>
+  );
+}
+
 /** زمان ارسال یک سفارش را (فقط سرپرست فروش/مدیر) تعیین یا عوض می‌کند. */
 export function ScheduleBox({ order }: { order: OrderT }) {
   const { user } = useAuth();
   const canSet = user?.store?.unit === "manager" || (user?.store?.unit === "sales" && !!user?.store?.is_head);
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ date: order.delivery_date ?? "", start: order.delivery_start?.slice(0, 5) ?? "", end: order.delivery_end?.slice(0, 5) ?? "", note: order.schedule_note ?? "" });
+  const [dur, setDur] = useState(120);
   const qc = useQueryClient(); const toast = useToast();
   const m = useMutation({
     mutationFn: () => api.post(`/orders/${order.id}/schedule/`, { delivery_date: f.date, delivery_start: f.start, delivery_end: f.end || null, note: f.note }),
@@ -38,12 +56,28 @@ export function ScheduleBox({ order }: { order: OrderT }) {
       </div>
       {order.schedule_note && <p className="mt-1 text-xs text-muted">{order.schedule_note}</p>}
       {open && (
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <Field label="تاریخ"><DateInput value={f.date} onChange={(v) => setF({ ...f, date: v })} clearable={false} /></Field>
-          <Field label="از ساعت"><Input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} dir="ltr" /></Field>
-          <Field label="تا ساعت"><Input type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} dir="ltr" /></Field>
-          <Field label="توضیح برای مشتری (اختیاری)" className="sm:col-span-3"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="مثلا: پیک عصر در دسترس است" /></Field>
-          <Button className="sm:col-span-3" loading={m.isPending} disabled={!f.date || !f.start} onClick={() => m.mutate()}>ثبت و اطلاع به مشتری</Button>
+        <div className="mt-3 space-y-3">
+          <div>
+            <div className="mb-1 text-xs text-muted">روز ارسال</div>
+            <div className="flex flex-wrap gap-2">
+              {[["امروز", 0], ["فردا", 1], ["پس‌فردا", 2]].map(([l, n]) => {
+                const d = new Date(); d.setDate(d.getDate() + (n as number)); const v = isoLocal(d);
+                return <button key={l as string} type="button" onClick={() => setF({ ...f, date: v })}
+                  className={cx("h-10 rounded-xl border px-4 text-sm", f.date === v ? "border-brand bg-brand-soft text-brand" : "border-line")}>{l}</button>;
+              })}
+              <div className="min-w-40 flex-1"><DateInput value={f.date} onChange={(v) => setF({ ...f, date: v })} clearable={false} placeholder="تاریخ دیگر" /></div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div><div className="mb-1 text-xs text-muted">ساعت تحویل</div><TimeSelect className="w-full" value={f.start} onChange={(v) => setF({ ...f, start: v, end: v ? addMin(v, dur) : "" })} /></div>
+            <div><div className="mb-1 text-xs text-muted">مدت بازه</div>
+              <select className="h-11 w-full rounded-xl border border-line bg-surface px-2 text-sm" value={dur} onChange={(e) => { const d = Number(e.target.value); setDur(d); if (f.start) setF({ ...f, end: d ? addMin(f.start, d) : "" }); }}>
+                <option value={60}>۱ ساعت</option><option value={120}>۲ ساعت</option><option value={180}>۳ ساعت</option><option value={0}>فقط ساعت شروع</option>
+              </select></div>
+          </div>
+          {f.date && f.start && <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs">خلاصه: {jalaliLabel(f.date)} · {fa(f.start)}{f.end && ` تا ${fa(f.end)}`}</p>}
+          <Field label="توضیح برای مشتری (اختیاری)"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="مثلا: پیک عصر در دسترس است" /></Field>
+          <Button className="w-full" loading={m.isPending} disabled={!f.date || !f.start} onClick={() => m.mutate()}>ثبت و اطلاع به مشتری</Button>
         </div>
       )}
     </div>
@@ -108,6 +142,15 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
   const [lead, setLead] = useState(String(o.config.lead_minutes));
   const [ahead, setAhead] = useState(String(o.config.days_ahead));
   const [cDate, setCDate] = useState(""); const [cNote, setCNote] = useState("");
+  const [qDays, setQDays] = useState<number[]>([5, 6, 0, 1, 2]); const [qFrom, setQFrom] = useState("09:00"); const [qTo, setQTo] = useState("17:00");
+  const [qLen, setQLen] = useState(120); const [qCap, setQCap] = useState(10);
+  const gen = () => {
+    const made: Win[] = [];
+    for (const d of qDays) for (let t = qFrom; t < qTo; ) { const e = addMin(t, qLen); if (e > qTo) break; made.push({ weekday: d, start: t, end: e, capacity: qCap, is_active: true }); if (e === t) break; t = e; }
+    if (!made.length) { toast("بازه‌ای ساخته نشد؛ ساعت‌ها را بررسی کن", "danger"); return; }
+    setWins([...wins.filter((w) => !qDays.includes(w.weekday)), ...made]);
+    toast(`${num(made.length)} بازه ساخته شد؛ برای ثبت نهایی «ذخیره بازه‌ها» را بزن`);
+  };
   const save = useMutation({
     mutationFn: () => api.put("/erp/delivery/config/", { lead_minutes: Number(lead), days_ahead: Number(ahead), windows: wins }),
     onSuccess: () => { toast("بازه‌ها ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
@@ -129,21 +172,44 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
     <Sheet open onClose={onClose} title="تنظیم بازه‌های ارسال" wide
       footer={<Button className="w-full" loading={save.isPending} onClick={() => save.mutate()}>ذخیره بازه‌ها</Button>}>
       <p className="mb-3 text-xs leading-6 text-muted">اگر هیچ بازه‌ی فعالی نباشد، مشتری زمانی انتخاب نمی‌کند و سفارش «در اسرع وقت» ارسال می‌شود. ظرفیت = حداکثر تعداد سفارش در آن بازه؛ بعد از پر شدن، بازه برای مشتری بسته می‌شود.</p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="rounded-xl border border-brand/40 bg-brand-soft/40 p-3">
+        <div className="mb-2 text-sm font-semibold">ساخت سریع بازه‌ها</div>
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {WEEK_ORDER.map((d) => <button key={d} type="button" onClick={() => setQDays(qDays.includes(d) ? qDays.filter((x) => x !== d) : [...qDays, d])}
+            className={cx("h-9 rounded-lg border px-3 text-xs", qDays.includes(d) ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface")}>{o.config.weekdays[d]}</button>)}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div><div className="mb-1 text-xs text-muted">از ساعت</div><TimeSelect className="w-full" value={qFrom} onChange={setQFrom} /></div>
+          <div><div className="mb-1 text-xs text-muted">تا ساعت</div><TimeSelect className="w-full" value={qTo} onChange={setQTo} /></div>
+          <div><div className="mb-1 text-xs text-muted">طول هر بازه</div>
+            <select className="h-11 w-full rounded-xl border border-line bg-surface px-2 text-sm" value={qLen} onChange={(e) => setQLen(Number(e.target.value))}>
+              <option value={60}>۱ ساعت</option><option value={120}>۲ ساعت</option><option value={180}>۳ ساعت</option><option value={240}>۴ ساعت</option></select></div>
+          <div><div className="mb-1 text-xs text-muted">ظرفیت هر بازه</div><Input type="number" value={qCap} onChange={(e) => setQCap(Number(e.target.value))} dir="ltr" /></div>
+        </div>
+        <Button className="mt-2 w-full" variant="secondary" disabled={!qFrom || !qTo || !qDays.length} onClick={gen}>ساخت بازه‌ها برای روزهای انتخاب‌شده</Button>
+        <p className="mt-1 text-[11px] text-muted">مثلا شنبه تا چهارشنبه، از ۹ تا ۱۷ با بازه‌های ۲ ساعته. بازه‌های همان روزها جایگزین می‌شوند و بعد می‌توانی هر کدام را پایین ویرایش کنی.</p>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3">
         <Field label="حداقل فاصله تا شروع بازه (دقیقه)" hint="سفارشی که نزدیک شروع بازه ثبت شود به بازه‌ی بعدی می‌رود"><Input type="number" value={lead} onChange={(e) => setLead(e.target.value)} dir="ltr" /></Field>
         <Field label="تا چند روز آینده قابل انتخاب باشد"><Input type="number" value={ahead} onChange={(e) => setAhead(e.target.value)} dir="ltr" /></Field>
       </div>
-      <div className="mt-4 space-y-3">
+      <div className="mt-4 space-y-2">
         {WEEK_ORDER.map((d) => (
           <div key={d} className="rounded-xl border border-line p-2">
             <div className="mb-1 flex items-center justify-between"><b className="text-sm">{o.config.weekdays[d]}</b>
               <span className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => copyAll(d)}>کپی در همه‌ی روزها</Button><Button size="sm" variant="soft" onClick={() => addTo(d)}><Plus className="size-4" /> بازه</Button></span></div>
+            {!wins.some((w) => w.weekday === d) && <p className="text-xs text-muted">بدون ارسال</p>}
             {wins.map((w, i) => w.weekday !== d ? null : (
               <div key={i} className="mt-1 flex flex-wrap items-center gap-2">
-                <Input type="time" value={w.start} onChange={(e) => set(i, { start: e.target.value })} dir="ltr" className="w-28" />
-                <span>تا</span>
-                <Input type="time" value={w.end} onChange={(e) => set(i, { end: e.target.value })} dir="ltr" className="w-28" />
-                <Input type="number" value={w.capacity} onChange={(e) => set(i, { capacity: Number(e.target.value) })} dir="ltr" className="w-20" aria-label="ظرفیت" />
+                <TimeSelect value={w.start} onChange={(v) => set(i, { start: v })} className="w-24" />
+                <span className="text-xs">تا</span>
+                <TimeSelect value={w.end} onChange={(v) => set(i, { end: v })} className="w-24" />
+                <div className="flex items-center gap-1" title="ظرفیت (تعداد سفارش)">
+                  <button type="button" onClick={() => set(i, { capacity: Math.max(1, w.capacity - 1) })} className="grid size-8 place-items-center rounded-lg bg-surface-2">−</button>
+                  <span className="w-8 text-center tabular text-sm">{num(w.capacity)}</span>
+                  <button type="button" onClick={() => set(i, { capacity: w.capacity + 1 })} className="grid size-8 place-items-center rounded-lg bg-surface-2">+</button>
+                  <span className="text-[11px] text-muted">سفارش</span>
+                </div>
                 <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={w.is_active} onChange={(e) => set(i, { is_active: e.target.checked })} /> فعال</label>
                 <button onClick={() => setWins(wins.filter((_, j) => j !== i))} aria-label="حذف بازه"><Trash2 className="size-4 text-danger" /></button>
               </div>

@@ -46,6 +46,7 @@ def deactivate_courier(courier: Courier) -> None:
         o.courier, o.assigned_at = None, None
         o.save(update_fields=["courier", "assigned_at", "updated_at"])
         OrderEvent.objects.create(order=o, status=o.status, note="پیک غیرفعال شد؛ سفارش بدون پیک ماند.")
+        notify([o.customer], f"سفارش {o.code}: پیک در حال تعیین است", "پیک قبلی کنار رفت؛ به‌زودی پیک جدید تعیین و خبر داده می‌شود.", "/orders")
     courier.is_active = False
     courier.save(update_fields=["is_active", "updated_at"])
 
@@ -68,6 +69,7 @@ def assign_orders(store: Store, courier: Courier, order_ids: list[int], by: User
         o.courier, o.assigned_at = courier, now
         o.save(update_fields=["courier", "assigned_at", "updated_at"])
         OrderEvent.objects.create(order=o, status=o.status, actor=by, note=f"به پیک {courier} سپرده شد.")
+        notify([o.customer], f"سفارش {o.code}: پیک تعیین شد", f"پیک: {courier} — {courier.user.mobile}", "/orders")
     notify(
         [courier.user], f"{len(orders)} سفارش جدید برای تحویل",
         "، ".join(o.code for o in orders[:5]) + ("…" if len(orders) > 5 else ""), "/courier",
@@ -85,6 +87,7 @@ def unassign_order(order: Order, by: User) -> Order:
     order.courier, order.assigned_at = None, None
     order.save(update_fields=["courier", "assigned_at", "updated_at"])
     OrderEvent.objects.create(order=order, status=order.status, actor=by, note="پیک برداشته شد.")
+    notify([order.customer], f"سفارش {order.code}: پیک در حال تعیین است", "پیک این سفارش عوض می‌شود؛ به‌زودی خبر داده می‌شود.", "/orders")
     return order
 
 
@@ -140,4 +143,5 @@ def fail(order_id: int, courier: Courier, reason: str) -> Order:
     order.save(update_fields=["status", "courier", "assigned_at", "picked_at", "updated_at"])
     OrderEvent.objects.create(order=order, status=order.status, actor=courier.user, note=f"تحویل ناموفق: {reason.strip()}")
     notify([order.store.owner], f"تحویل سفارش {order.code} ناموفق بود", f"{courier}: {reason.strip()}", "/panel/orders")
+    notify([order.customer], f"سفارش {order.code}: تحویل انجام نشد", f"دلیل: {reason.strip()}. فروشگاه برای ارسال دوباره با شما هماهنگ می‌کند.", "/orders")
     return order

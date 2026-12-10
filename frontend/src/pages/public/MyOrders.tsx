@@ -5,7 +5,7 @@ import { Badge, Button, Card, Empty, Loading, useToast } from "../../components/
 import { api } from "../../lib/api";
 import { ago, dateTime, num, telLink, toman, webMapLink } from "../../lib/format";
 import { printSalesInvoice, type InvoiceData } from "../../lib/erp";
-import { ORDER_TONE, PAY_TONE, type OrderT } from "../../lib/orders";
+import { ORDER_TONE, PAY_TONE, slotText, type OrderT } from "../../lib/orders";
 
 /** سفارش‌های ثبت‌شده شهروند: شرح اقلام، میزان تخفیف، وضعیت پرداخت و فاکتور. */
 export default function MyOrders() {
@@ -91,6 +91,9 @@ export default function MyOrders() {
               </div>
             </div>
             <div className="mt-2 text-xs text-muted">{o.delivery_display} · {ago(o.created_at)}</div>
+            {o.delivery === "delivery" && o.delivery_date && !["delivered", "canceled"].includes(o.status) && (
+              <div className="mt-1 text-xs font-medium text-brand">زمان تحویل: {slotText(o)}{o.schedule_note && ` — ${o.schedule_note}`}</div>
+            )}
             {o.delivery === "delivery" && o.address && (
               <p className="mt-1 flex items-start gap-1 text-xs text-muted">
                 <MapPin className="mt-0.5 size-3.5 shrink-0" /> {o.address}

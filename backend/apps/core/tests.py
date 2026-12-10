@@ -1651,6 +1651,7 @@ class CourierTests(Base):
         self.assertEqual((r.status_code, r.data["assigned"]), (200, 2))
         self.assertTrue(cuser.notifications.filter(title__contains="سفارش جدید").exists())
         self.assertEqual(self.mgr.get("/api/couriers/").data[0]["to_deliver"], 2)
+        self.assertTrue(self.citizen.notifications.filter(title__contains="پیک تعیین شد").exists())     # مشتری هم باخبر می‌شود
 
         c = self.client_for(cuser)
         mine = c.get("/api/courier/orders/").data

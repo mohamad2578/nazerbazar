@@ -216,7 +216,8 @@ def take_daily_snapshot(date=None) -> int:
     now = timezone.now()
     visible_ids = set(visible_offers(now).values_list("pk", flat=True))
     rows = (
-        StoreOffer.objects.filter(is_available=True, store__status=Store.Status.ACTIVE, product__is_active=True)
+        StoreOffer.objects.filter(is_available=True, store__status=Store.Status.ACTIVE, product__is_active=True,
+                                 store__union__isnull=False)      # فروشگاه بدون اتحادیه (مثل فروشگاه ویژه) شهرستان ندارد
         .values("product_id", "product__current_price", county_id=F("store__union__chamber__county_id"))
         .annotate(
             mn=Min("price", filter=Q(pk__in=visible_ids)),

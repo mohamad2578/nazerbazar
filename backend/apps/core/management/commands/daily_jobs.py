@@ -12,12 +12,25 @@ class Command(BaseCommand):
     help = "snapshot روزانه قیمت‌ها و اسکن هشدارها"
 
     def handle(self, *args, **opts):
-        from apps.shop.order_services import expire_unpaid_orders
+        import logging
 
+        from apps.shop.order_services import expire_unpaid_orders
         from apps.shop.payments import recheck_pending
 
-        n = take_daily_snapshot()
-        recheck_pending()                            # پرداخت معلق (مثلا خطای لحظه‌ای هنگام بازگشت از درگاه) دوباره از درگاه پرسیده می‌شود
-        a = scan_alerts()
-        released = expire_unpaid_orders(limit=500)   # سفارش اینترنتی رهاشده: لغو و موجودی آزاد می‌شود
-        self.stdout.write(self.style.SUCCESS(f"snapshot: {n} ردیف، هشدار جدید: {a}، سفارش رهاشده: {released}"))
+        log = logging.getLogger(__name__)
+
+        def step(name, fn, default=0):
+            # خطای یک مرحله نباید مراحل دیگر (به‌ویژه پرداخت‌ها) را متوقف کند
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                log.exception("daily_jobs step %s failed", name)
+                self.stderr.write(f"مرحله {name} خطا داد: {type(e).__name__}: {e}")
+                return default
+
+        paid = step("payments", recheck_pending)                       # پرداخت معلق دوباره از درگاه پرسیده می‌شود
+        released = step("orders", lambda: expire_unpaid_orders(limit=500))   # سفارش اینترنتی رهاشده: لغو و موجودی آزاد می‌شود
+        n = step("snapshot", take_daily_snapshot)
+        a = step("alerts", scan_alerts)
+        self.stdout.write(self.style.SUCCESS(
+            f"پرداخت تعیین‌تکلیف‌شده: {paid}، سفارش رهاشده: {released}، snapshot: {n} ردیف، هشدار جدید: {a}"))

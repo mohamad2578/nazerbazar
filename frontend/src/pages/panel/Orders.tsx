@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, CreditCard, MapPin, Package, Phone, Printer, ShoppingCart, User } from "lucide-react";
+import { Bike, CalendarClock, CreditCard, MapPin, Package, Phone, Printer, ShoppingCart, User } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, Field, Loading, PageHeader, Segmented, Select, Sheet, Stat, Textarea, useToast } from "../../components/ui";
 import { api, type Page } from "../../lib/api";
@@ -7,7 +7,8 @@ import { useAuth } from "../../lib/auth";
 import { ago, dateTime, num, telLink, toman, webMapLink } from "../../lib/format";
 import { printFinanceCopy, printSalesInvoice, printWarehouseSlip, type FinanceDoc, type InvoiceData, type WarehouseDoc } from "../../lib/erp";
 import { unitOf, type Unit } from "../../lib/units";
-import { ORDER_TONE, PAY_TONE, type OrderT } from "../../lib/orders";
+import { ORDER_TONE, PAY_TONE, slotText, type OrderT } from "../../lib/orders";
+import { ScheduleBox } from "./erp/DeliverySchedule";
 
 /** اقدام بعدی مجاز فروشنده در هر وضعیت */
 const NEXT: Record<string, { status: string; label: string }[]> = {
@@ -96,7 +97,7 @@ export default function Orders() {
                     <Badge tone={PAY_TONE[o.payment_status]}>{o.payment_method_display} · {o.payment_status_display}</Badge>
                   </div>
                   <div className="mt-1 truncate text-sm text-muted">
-                    {o.customer_name} · {num(o.items.length)} قلم · {o.delivery_display}
+                    {o.customer_name} · {num(o.items.length)} قلم · {o.delivery_display}{o.delivery === "delivery" && <> · <CalendarClock className="inline size-3.5" /> {slotText(o)}</>}
                     {o.courier_name && <> · <Bike className="inline size-3.5" /> {o.courier_name}</>}
                   </div>
                   <div className="mt-0.5 text-xs text-muted">{ago(o.created_at)}</div>
@@ -162,6 +163,8 @@ function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: OrderT; c
       </div>
 
       {work && <div className="mt-4">{ActionsBlock}</div>}
+
+      {order.delivery === "delivery" && <ScheduleBox order={order} />}
 
       <div className="mt-4 space-y-1.5 rounded-xl bg-surface-2 p-3 text-sm">
         <p className="flex items-center gap-1.5"><User className="size-4 text-muted" /> {order.customer_name}</p>

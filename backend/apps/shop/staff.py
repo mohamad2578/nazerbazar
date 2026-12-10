@@ -32,6 +32,8 @@ PERMS: dict[str, set[str]] = {
     "supplier.pay": {U.ACCOUNTING},
     # سفارش و فروش
     "orders.read": {U.SALES, U.WAREHOUSE, U.ACCOUNTING},
+    "delivery.read": {U.SALES, U.WAREHOUSE},     # برنامه‌ی ارسال روزانه
+    "delivery.manage": {U.SALES},                # تعریف بازه‌ها (فقط سرپرست فروش یا مدیر)
     "orders.approve": {U.SALES},
     "orders.cancel": {U.SALES},
     "orders.prepare": {U.WAREHOUSE},

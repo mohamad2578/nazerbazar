@@ -72,6 +72,8 @@ class ShopProduct(TimeStamped):
     # موجودی و سقف خرید (فروشگاه ویژه): موجودی به مشتری نمایش داده نمی‌شود؛ فقط وقتی تمام شد خرید بسته می‌شود
     stock = models.PositiveIntegerField("موجودی انبار", null=True, blank=True,
                                         help_text="خالی = نامحدود؛ با هر خرید کم می‌شود و با صفر شدن، خرید بسته می‌شود")
+    # «حذف» کالای فروشگاه ویژه: اگر سابقه‌ای (خرید/سفارش/حرکت انبار) دارد پاک نمی‌شود و فقط از انبار و فرم‌ها بیرون می‌رود
+    archived_at = models.DateTimeField("زمان حذف از انبار", null=True, blank=True, db_index=True)
     per_user_limit = models.PositiveSmallIntegerField("سقف خرید هر کاربر", null=True, blank=True,
                                                       help_text="خالی = بدون سقف؛ حداکثر تعدادی که هر کاربر می‌تواند بخرد")
     # انبارداری: قیمت تمام‌شده (میانگین موزون خریدها)، کد کالا، حد سفارش مجدد و محل قفسه
@@ -121,7 +123,7 @@ class ShopProduct(TimeStamped):
 
 from .commerce import Courier, Payment, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletTx  # noqa: E402,F401
 from .erp import (  # noqa: E402,F401
-    Coupon, CourierSettlement, CustomerNote, Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
+    Coupon, CourierSettlement, CustomerNote, DeliveryClosure, DeliveryWindow, Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
     StoreStaff, SupplierPayment,
 )
 from .orders import Order, OrderEvent, OrderItem  # noqa: E402,F401  (ثبت مدل‌ها در اپ)

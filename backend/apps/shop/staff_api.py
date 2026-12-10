@@ -131,6 +131,25 @@ def staff_detail(request, pk):
     return Response(_row(m))
 
 
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def staff_password(request, pk):
+    """تعیین رمز عبور جدید برای یک عضو (مثلا سرپرست) توسط مدیر فروشگاه؛ هر کاربر رمز خودش را با auth/change-password/ عوض می‌کند."""
+    store, me = _my_scope(request)
+    if me != staff.MANAGER:
+        raise PermissionDenied("تعیین رمز برای دیگران فقط با مدیر فروشگاه است؛ رمز خودتان را از «رمز عبور من» عوض کنید.")
+    try:
+        m = StoreStaff.objects.select_related("user").get(pk=pk, store=store)
+    except StoreStaff.DoesNotExist:
+        raise PermissionDenied("عضو یافت نشد.")
+    password = str(request.data.get("password") or "").strip()
+    if len(password) < 8:
+        raise ValidationError({"password": "رمز عبور باید حداقل ۸ کاراکتر باشد."})
+    m.user.set_password(password)
+    m.user.save(update_fields=["password"])
+    return Response({"ok": True})
+
+
 # ───────────────────────── میزکار هر واحد ─────────────────────────
 
 
@@ -155,13 +174,17 @@ def workbench(request):
         out["sales"] = {
             "new_orders": agg["new"], "open_orders": agg["open"], "today_orders": agg["today_orders"],
             "today_revenue": agg["today_revenue"] or 0,
-            "need_pricing": ShopProduct.objects.filter(store=store, price=0).count(),
-            "no_consumer_price": ShopProduct.objects.filter(store=store, is_active=True).filter(Q(old_price__isnull=True) | Q(old_price=0)).count(),
+            "need_pricing": ShopProduct.objects.filter(store=store, price=0, archived_at__isnull=True).count(),
+            "deliver_today": orders.filter(delivery_date=today, status__in=Order.OPEN_STATUSES).count(),
+            "unscheduled": orders.filter(delivery_date__isnull=True, delivery=Order.Delivery.DELIVERY,
+                                         status__in=(O.NEW, O.CONFIRMED, O.PREPARING, O.READY)).count(),
+            "no_consumer_price": ShopProduct.objects.filter(store=store, is_active=True, archived_at__isnull=True).filter(Q(old_price__isnull=True) | Q(old_price=0)).count(),
         }
     if show("warehouse"):
         a = orders.aggregate(
             to_prepare=Count("pk", filter=Q(status=O.CONFIRMED)), preparing=Count("pk", filter=Q(status=O.PREPARING)),
             ready=Count("pk", filter=Q(status=O.READY)), on_road=Count("pk", filter=Q(status=O.OUT_FOR_DELIVERY)),
+            deliver_today=Count("pk", filter=Q(delivery_date=today, status__in=(O.CONFIRMED, O.PREPARING, O.READY))),
         )
         ex = erp_expiry.expiry_report(store, 30)
         out["warehouse"] = {**a, "low_stock": sum(1 for r in inv if r["status"] == "low"), "out_of_stock": sum(1 for r in inv if r["status"] == "out"),

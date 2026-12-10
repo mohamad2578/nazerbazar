@@ -47,6 +47,8 @@ def build(order: Order, user, kind: str) -> dict:
             "delivery": order.delivery, "delivery_display": order.get_delivery_display(),
             "customer_name": order.customer_name, "customer_phone": order.customer_phone, "address": order.address,
             "note": order.note, "store_name": store.name,
+            "delivery_date": order.delivery_date, "delivery_start": order.delivery_start, "delivery_end": order.delivery_end,
+            "schedule_note": order.schedule_note,
             "items": [{
                 "name": it.name, "quantity": it.quantity, "unit_display": it.unit_display,
                 "sku": it.product.sku if it.product else "", "shelf": it.product.shelf if it.product else "",

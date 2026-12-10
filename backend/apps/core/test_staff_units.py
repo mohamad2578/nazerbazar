@@ -382,3 +382,102 @@ class StaffUnitTests(Base):
         from apps.shop.models import ShopProduct
 
         self.assertTrue(ShopProduct.objects.get(pk=pid).is_active)
+
+    # ── زمان‌بندی ارسال، حذف کالا از انبار و رمز عبور سرپرستان ──
+    def _windows(self, **kw):
+        wd = [{"weekday": d, "start": "09:00", "end": "11:00", "capacity": 1, "is_active": True} for d in range(7)]
+        wd += [{"weekday": d, "start": "15:00", "end": "17:00", "capacity": 2, "is_active": True} for d in range(7)]
+        body = {"lead_minutes": 0, "days_ahead": 2, "windows": wd, **kw}
+        return self.c(self.u["sales"]).put("/api/erp/delivery/config/", body, format="json")
+
+    def _slot_order(self, day, start, user=None):
+        body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
+                "lng": "48.5", "payment_method": "online", "delivery_date": day, "delivery_start": start}
+        return self.client_for(user or self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", body, format="json")
+
+    def test_slots_capacity_and_required(self):
+        # بدون بازه تعریف‌شده، زمان‌بندی خاموش است و سفارش مثل قبل ثبت می‌شود
+        self.assertFalse(self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["enabled"])
+        self.assertEqual(self.c(self.u["warehouse"]).put("/api/erp/delivery/config/", {}, format="json").status_code, 403)
+        self.assertEqual(self._windows().status_code, 200)
+        r = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/")
+        self.assertTrue(r.data["enabled"])
+        tomorrow = r.data["days"][-1]
+        day = tomorrow["date"]
+        self.assertTrue(any(s["start"] == "09:00" and s["left"] == 1 for s in tomorrow["slots"]))
+        # انتخاب بازه الزامی است
+        body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
+                "lng": "48.5", "payment_method": "online"}
+        self.assertEqual(self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", body, format="json").status_code, 400)
+        ok = self._slot_order(day, "09:00")
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.assertEqual(ok.data["delivery_start"], "09:00:00")
+        # ظرفیت ۱ پر شد
+        other = User.objects.create_user("09127771999", first_name="x")
+        full = self._slot_order(day, "09:00", other)
+        self.assertEqual(full.status_code, 400)
+        # بازه‌ی دیگر آزاد است
+        self.assertEqual(self._slot_order(day, "15:00", other).status_code, 201)
+
+    def test_sales_head_reschedules_order_and_closure(self):
+        self._windows()
+        day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]
+        o = self._slot_order(day, "15:00")
+        self.assertEqual(o.status_code, 201, o.data)
+        url = f"/api/orders/{o.data['id']}/schedule/"
+        from apps.shop.orders import Order
+        Order.objects.filter(pk=o.data["id"]).update(status="new", payment_status="paid")
+        emp = User.objects.create_user("09127773010", role=Role.STORE)
+        from apps.shop.erp import StoreStaff
+        StoreStaff.objects.create(store=self.fs, user=emp, unit="sales")
+        body = {"delivery_date": day, "delivery_start": "19:00", "delivery_end": "21:00", "note": "پیک شب"}
+        self.assertIn(self.c(self.u["warehouse"]).post(url, body, format="json").status_code, (403, 404))
+        self.assertIn(self.c(User.objects.get(pk=emp.pk)).post(url, body, format="json").status_code, (403, 404))
+        n0 = Notification.objects.filter(user=self.buyer).count()
+        r = self.c(self.u["sales"]).post(url, body, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["delivery_start"], "19:00:00")
+        self.assertEqual(Notification.objects.filter(user=self.buyer).count(), n0 + 1)
+        # برنامه‌ی ارسال برای فروش و انبار دیده می‌شود، برای خرید نه
+        self.assertEqual(self.c(self.u["sales"]).get("/api/erp/delivery/").status_code, 200)
+        self.assertEqual(self.c(self.u["purchasing"]).get("/api/erp/delivery/").status_code, 403)
+        # روز تعطیل از بازه‌ها حذف می‌شود
+        self.assertEqual(self.c(self.u["sales"]).post("/api/erp/delivery/closures/", {"date": day, "note": "تعطیل"}, format="json").status_code, 201)
+        days = [d["date"] for d in self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"]]
+        self.assertNotIn(day, days)
+
+    def test_purchasing_head_deletes_product(self):
+        from apps.shop.models import ShopProduct
+        fresh = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "بی‌سابقه", "price": 0, "stock": 0}, format="json").data["id"]
+        url = f"/api/erp/inventory/{fresh}/"
+        self.assertEqual(self.c(self.u["purchasing"]).delete(url, {}, format="json").status_code, 400)        # دلیل لازم
+        self.assertEqual(self.c(self.u["sales"]).delete(url, {"reason": "x"}, format="json").status_code, 403)
+        r = self.c(self.u["purchasing"]).delete(url, {"reason": "اشتباه تعریف شد"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertFalse(ShopProduct.objects.filter(pk=fresh).exists())
+        # کالای دارای سابقه بایگانی می‌شود و موجودی صفر
+        self._buy(qty=3)
+        r = self.c(self.u["purchasing"]).delete(f"/api/erp/inventory/{self.rice.pk}/", {"reason": "قطع تولید"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(r.data["archived"])
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 0)
+        self.assertFalse(self.rice.is_active)
+        rows = self.c(self.u["purchasing"]).get("/api/erp/inventory/").data["results"]
+        self.assertNotIn(self.rice.pk, [x["id"] for x in rows])
+
+    def test_password_change(self):
+        me = self.c(self.u["sales"])
+        self.assertEqual(me.post("/api/auth/change-password/", {"new_password": "short"}, format="json").status_code, 400)
+        self.assertEqual(me.post("/api/auth/change-password/", {"new_password": "NewPassw0rd!"}, format="json").status_code, 200)
+        u = User.objects.get(pk=self.u["sales"].pk)
+        self.assertTrue(u.check_password("NewPassw0rd!"))
+        # حالا رمز فعلی الزامی است
+        self.assertEqual(self.c(u).post("/api/auth/change-password/", {"new_password": "Another123!"}, format="json").status_code, 400)
+        self.assertEqual(self.c(u).post("/api/auth/change-password/", {"current_password": "NewPassw0rd!", "new_password": "Another123!"}, format="json").status_code, 200)
+        # مدیر برای سرپرست رمز تعیین می‌کند؛ سرپرست دیگر نمی‌تواند برای دیگران
+        from apps.shop.erp import StoreStaff
+        m = StoreStaff.objects.get(user=self.u["warehouse"])
+        self.assertEqual(self.c(self.u["sales"]).post(f"/api/erp/staff/{m.pk}/password/", {"password": "Zxcvbnm123"}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.owner).post(f"/api/erp/staff/{m.pk}/password/", {"password": "Zxcvbnm123"}, format="json").status_code, 200)
+        self.assertTrue(User.objects.get(pk=self.u["warehouse"].pk).check_password("Zxcvbnm123"))

@@ -34,6 +34,9 @@ class StoreSettings(TimeStamped):
     gateway_merchant = models.CharField("کد پذیرنده درگاه", max_length=64, blank=True)
     gateway_sandbox = models.BooleanField("حالت آزمایشی درگاه", default=False)
     gateway_active = models.BooleanField("درگاه اختصاصی فعال", default=False)
+    # زمان‌بندی ارسال: حداقل فاصله‌ی ثبت سفارش تا شروع بازه، و تا چند روز آینده مشتری می‌تواند بازه انتخاب کند
+    slot_lead_minutes = models.PositiveSmallIntegerField("حداقل فاصله تا شروع بازه (دقیقه)", default=60)
+    slot_days_ahead = models.PositiveSmallIntegerField("تعداد روزهای آینده برای انتخاب", default=3)
 
     class Meta:
         verbose_name = "تنظیمات مالی فروشگاه"
@@ -266,3 +269,31 @@ class StoreStaff(TimeStamped):
             models.UniqueConstraint(fields=["store", "unit"], condition=models.Q(is_head=True, is_active=True),
                                     name="uniq_active_head_per_unit"),
         ]
+
+
+class DeliveryWindow(TimeStamped):
+    """بازه‌ی ارسال هفتگی (مثلا شنبه ۹ تا ۱۱ با ظرفیت ۱۰ سفارش)؛ سرپرست فروش تعریف می‌کند و مشتری هنگام خرید یکی را برمی‌گزیند."""
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="delivery_windows")
+    weekday = models.PositiveSmallIntegerField("روز هفته (۰=دوشنبه … ۶=یکشنبه، مثل پایتون)")
+    start = models.TimeField("شروع")
+    end = models.TimeField("پایان")
+    capacity = models.PositiveSmallIntegerField("ظرفیت (تعداد سفارش)", default=10)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["weekday", "start"]
+        verbose_name = "بازه ارسال"
+        verbose_name_plural = "بازه‌های ارسال"
+
+
+class DeliveryClosure(TimeStamped):
+    """روز تعطیل ارسال (تعطیلی رسمی، مناسبت یا نبودن پیک)؛ در آن روز بازه‌ای به مشتری نشان داده نمی‌شود."""
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="delivery_closures")
+    date = models.DateField("تاریخ")
+    note = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        ordering = ["date"]
+        constraints = [models.UniqueConstraint(fields=["store", "date"], name="uniq_delivery_closure_day")]

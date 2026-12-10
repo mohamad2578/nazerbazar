@@ -76,6 +76,12 @@ class Order(TimeStamped):
     finance_checked_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     finance_checked_at = models.DateTimeField("زمان بررسی مالی", null=True, blank=True)
     finance_note = models.CharField("یادداشت واحد مالی", max_length=300, blank=True)
+    # زمان‌بندی ارسال (فروشگاه ویژه): بازه‌ی انتخاب مشتری یا زمانی که سرپرست فروش تعیین کرده؛ خالی = در اسرع وقت
+    delivery_date = models.DateField("تاریخ ارسال", null=True, blank=True, db_index=True)
+    delivery_start = models.TimeField("شروع بازه ارسال", null=True, blank=True)
+    delivery_end = models.TimeField("پایان بازه ارسال", null=True, blank=True)
+    schedule_note = models.CharField("توضیح زمان ارسال", max_length=200, blank=True)
+    scheduled_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     SCOPE = {
         "province": ("store__union__chamber__county__province", "store__covered_unions__chamber__county__province"),

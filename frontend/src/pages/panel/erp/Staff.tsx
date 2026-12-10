@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Crown, Plus, UserCheck, UserX } from "lucide-react";
+import { Crown, KeyRound, Plus, UserCheck, UserX } from "lucide-react";
+import { SetMemberPasswordSheet } from "../../../components/ChangePassword";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, Select, Sheet, useToast } from "../../../components/ui";
 import { api } from "../../../lib/api";
@@ -23,6 +24,7 @@ export default function Staff() {
   const qc = useQueryClient();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
+  const [pwd, setPwd] = useState<Member | null>(null);
   const q = useQuery({ queryKey: ["staff"], queryFn: () => api.get<Resp>("/erp/staff/") });
   const manager = unitOf(user) === "manager";
   const done = (msg: string) => { toast(msg); qc.invalidateQueries({ queryKey: ["staff"] }); qc.invalidateQueries({ queryKey: ["workbench"] }); };
@@ -60,6 +62,7 @@ export default function Staff() {
                         </div>
                         {m.can_edit && (
                           <div className="flex gap-1.5">
+                            {manager && <Button size="sm" variant="secondary" icon={<KeyRound className="size-4" />} onClick={() => setPwd(m)}>تعیین رمز</Button>}
                             {manager && m.is_active && !m.is_head && <Button size="sm" variant="secondary" onClick={() => patch.mutate({ id: m.id, body: { is_head: true } })}>سرپرست شود</Button>}
                             {m.is_active
                               ? <Button size="sm" variant="secondary" icon={<UserX className="size-4" />} onClick={() => confirm(`دسترسی «${m.name}» قطع شود؟`) && patch.mutate({ id: m.id, body: { is_active: false } })}>قطع دسترسی</Button>
@@ -75,6 +78,7 @@ export default function Staff() {
           })}
         </div>
       )}
+      {pwd && <SetMemberPasswordSheet memberId={pwd.id} name={pwd.name} onClose={() => setPwd(null)} />}
       {adding && q.data && <AddSheet data={q.data} manager={manager} onClose={() => setAdding(false)} onDone={() => { setAdding(false); done("عضو اضافه شد"); }} />}
     </div>
   );

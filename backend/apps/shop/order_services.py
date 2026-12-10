@@ -20,6 +20,7 @@ from apps.core.utils import normalize_mobile, tracking_code
 from apps.orgs.models import Store
 
 from . import coupons, inventory, wallet
+from . import delivery as delivery_mod
 from .commerce import ShopBundle, UserAddress, WalletTx
 from .models import ShopProduct
 from .orders import Order, OrderEvent, OrderItem
@@ -163,7 +164,17 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         if delivery != Order.Delivery.DELIVERY:
             raise ValidationError({"delivery": "سفارش‌های فروشگاه ویژه فقط با پیک ارسال می‌شود."})
 
+    slot = (None, None, None)
+    if store.is_featured and delivery == Order.Delivery.DELIVERY and delivery_mod.enabled(store):
+        # ظرفیت بازه زیر قفل ردیف تنظیمات بررسی می‌شود تا دو سفارش همزمان ظرفیت را رد نکنند
+        inventory.get_settings(store)
+        from .erp import StoreSettings
+
+        StoreSettings.objects.select_for_update().get(store=store)
+        slot = delivery_mod.claim(store, data.get("delivery_date"), data.get("delivery_start"))
+
     order = Order.objects.create(
+        delivery_date=slot[0], delivery_start=slot[1], delivery_end=slot[2],
         code=tracking_code("S"), store=store, customer=customer,
         customer_name=str(data.get("customer_name") or customer.full_name or "مشتری").strip()[:120], customer_phone=phone,
         delivery=delivery, address=address, lat=lat, lng=lng, note=str(data.get("note") or "").strip()[:1000],

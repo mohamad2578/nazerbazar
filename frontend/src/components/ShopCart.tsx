@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CreditCard, HandCoins, Minus, Plus, ShoppingCart, Trash2, Wallet } from "lucide-react";
+import { CalendarClock, CheckCircle2, CreditCard, HandCoins, Minus, Plus, ShoppingCart, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, fieldErrors } from "../lib/api";
@@ -7,6 +7,7 @@ import { useAuth } from "../lib/auth";
 import { num, toman } from "../lib/format";
 import type { OrderT } from "../lib/orders";
 import AddressBook, { type Address } from "./AddressBook";
+import { jalaliLabel } from "./JalaliDate";
 import { Badge, Button, cx, Field, Input, Sheet, Textarea, useToast } from "./ui";
 
 /** یک سطر سبد: کالای تکی یا یک بسته پیشنهادی. key یکتاست («p12» / «b3»). */
@@ -20,6 +21,48 @@ const PAYMENTS = [
   { value: "wallet", label: "کیف پول", sub: "", icon: Wallet },
   { value: "cash", label: "پرداخت نقدی", sub: "هنگام تحویل", icon: HandCoins },
 ];
+
+type SlotDay = { date: string; weekday: string; slots: { start: string; end: string; capacity: number; used: number; left: number }[] };
+export type Slot = { date: string; start: string };
+
+/** انتخاب بازه‌ی تحویل (روز + ساعت)؛ اگر فروشگاه بازه تعریف نکرده باشد چیزی نشان نمی‌دهد. */
+function SlotPicker({ storeId, value, onChange, error }: { storeId: number; value: Slot | null; onChange: (s: Slot | null) => void; error?: string }) {
+  const q = useQuery({ queryKey: ["delivery-slots", storeId], queryFn: () => api.get<{ enabled: boolean; days: SlotDay[] }>(`/public/stores/${storeId}/delivery-slots/`), refetchInterval: 60_000 });
+  const days = q.data?.days ?? [];
+  const [day, setDay] = useState<string>("");
+  if (!q.data?.enabled) return null;
+  const cur = days.find((d) => d.date === (value?.date ?? day)) ?? days[0];
+  return (
+    <div className="sm:col-span-2">
+      <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><CalendarClock className="size-4" /> زمان تحویل</div>
+      {!days.length ? <p className="rounded-xl bg-danger-soft p-2.5 text-xs leading-6 text-danger">در حال حاضر بازه‌ی تحویلی باز نیست؛ بعداً دوباره تلاش کنید.</p> : (
+        <>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {days.map((d) => (
+              <button key={d.date} type="button" onClick={() => { setDay(d.date); if (value && value.date !== d.date) onChange(null); }}
+                className={cx("shrink-0 rounded-xl border px-3 py-1.5 text-center text-xs", cur?.date === d.date ? "border-brand bg-brand-soft text-brand" : "border-line")}>
+                <div className="font-medium">{d.weekday}</div><div className="tabular text-[11px] opacity-80">{jalaliLabel(d.date)}</div>
+              </button>
+            ))}
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {cur?.slots.map((s) => {
+              const on = value?.date === cur.date && value.start === s.start;
+              return (
+                <button key={s.start} type="button" disabled={s.left <= 0} onClick={() => onChange({ date: cur.date, start: s.start })}
+                  className={cx("h-12 rounded-xl border text-sm tabular disabled:opacity-40", on ? "border-brand bg-brand-soft text-brand" : "border-line")}>
+                  {num(Number(s.start.slice(0, 2)))}:{s.start.slice(3)} تا {num(Number(s.end.slice(0, 2)))}:{s.end.slice(3)}
+                  {s.left <= 0 && <span className="mr-1 text-[11px] text-danger">تکمیل</span>}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
+    </div>
+  );
+}
 
 /** نوار شناور سبد خرید + فرم نهایی‌سازی سفارش برای ویترین یک فروشگاه. */
 export default function ShopCart({
@@ -40,6 +83,8 @@ export default function ShopCart({
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<OrderT | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
+  const [slot, setSlot] = useState<Slot | null>(null);
+  const slotsOn = useQuery({ queryKey: ["delivery-slots", storeId], queryFn: () => api.get<{ enabled: boolean; days: SlotDay[] }>(`/public/stores/${storeId}/delivery-slots/`), enabled: !!featured && open }).data?.enabled;
   const addressId = address?.id ?? null;
   const [f, setF] = useState({
     customer_name: user ? `${user.first_name} ${user.last_name}`.trim() : "",
@@ -75,6 +120,7 @@ export default function ShopCart({
       api.post<OrderT>(`/public/stores/${storeId}/order/`, {
         ...f,
         address_id: f.delivery === "delivery" ? addressId : undefined,
+        delivery_date: slot?.date, delivery_start: slot?.start,
         ...cartBody(),
         coupon: couponDiscount ? coupon?.code : undefined,
       }),
@@ -90,6 +136,7 @@ export default function ShopCart({
   });
   const err = fieldErrors(m.error);
   const needAddress = f.delivery === "delivery" && (!addressId || (!!featured && !address?.lat));
+  const needSlot = !!featured && !!slotsOn && f.delivery === "delivery" && !slot;
   const walletShort = f.payment_method === "wallet" && wallet.data && balance < total * 1;
 
   if (!count && !done) return null;
@@ -119,7 +166,7 @@ export default function ShopCart({
             <Button
               className="w-full"
               loading={m.isPending}
-              disabled={!count || !f.customer_name || !f.customer_phone || needAddress || !!walletShort}
+              disabled={!count || !f.customer_name || !f.customer_phone || needAddress || needSlot || !!walletShort}
               onClick={() => m.mutate()}
             >
               {f.payment_method === "online" ? "ادامه و پرداخت" : "ثبت سفارش"} ({toman(total)})
@@ -220,6 +267,7 @@ export default function ShopCart({
                 {err.address && <p className="mt-1 text-xs text-danger">{err.address}</p>}
               </div>
             )}
+            {featured && f.delivery === "delivery" && <SlotPicker storeId={storeId} value={slot} onChange={setSlot} error={err.delivery_slot} />}
             {featured ? (
               <div className="flex items-center gap-2 rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand sm:col-span-2">
                 <CreditCard className="size-5 shrink-0" />

@@ -105,6 +105,21 @@ def password_login(request):
 
 
 @api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def change_password(request):
+    """تغییر رمز عبور توسط خود کاربر. اگر قبلا رمز داشته باشد، رمز فعلی الزامی است (حساب فقط پیامکی می‌تواند رمز تعیین کند)."""
+    user = request.user
+    new = str(request.data.get("new_password") or "").strip()
+    if len(new) < 8:
+        return Response({"new_password": "رمز جدید باید حداقل ۸ کاراکتر باشد."}, status=status.HTTP_400_BAD_REQUEST)
+    if user.has_usable_password() and not user.check_password(str(request.data.get("current_password") or "")):
+        return Response({"current_password": "رمز فعلی درست نیست."}, status=status.HTTP_400_BAD_REQUEST)
+    user.set_password(new)
+    user.save(update_fields=["password"])
+    return Response({"ok": True, "has_password": True})
+
+
+@api_view(["POST"])
 @permission_classes([AllowAny])
 @throttle_classes([OTPThrottle])
 def citizen_register(request):

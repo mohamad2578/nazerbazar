@@ -154,6 +154,14 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
       refresh(); qc.invalidateQueries({ queryKey: ["workbench"] }); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
+  const canDelete = !!user && (user.store?.unit === "manager" || (user.store?.unit === "purchasing" && !!user.store?.is_head));
+  const [delOpen, setDelOpen] = useState(false);
+  const [delReason, setDelReason] = useState("");
+  const del = useMutation({
+    mutationFn: () => api.del<{ archived: boolean }>(`/erp/inventory/${row.id}/`, { reason: delReason }),
+    onSuccess: (r) => { toast(r.archived ? "کالا از انبار خارج شد (سابقه‌اش در گزارش‌ها می‌ماند)" : "کالا حذف شد"); refresh(); qc.invalidateQueries({ queryKey: ["workbench"] }); onClose(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
   const err = fieldErrors(adj.error);
   const salePrice = toIntRial(pr.price), consumer = toIntRial(pr.old_price);
   const offPct = consumer > salePrice && salePrice > 0 ? Math.round((1 - salePrice / consumer) * 100) : 0;
@@ -231,6 +239,16 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
               <div className="shrink-0 text-left tabular"><b className={m.qty > 0 ? "text-ok" : "text-danger"} dir="ltr">{m.qty > 0 ? "+" : ""}{num(m.qty)}</b><div className="text-[11px] text-muted">مانده {num(m.balance_after)}</div></div>
             </div>
           ))}
+        </div>
+      )}
+      </>}
+      {canDelete && <>
+      <h3 className="mb-2 mt-6 text-sm font-semibold text-danger">حذف کالا از انبار</h3>
+      {!delOpen ? <Button variant="danger" onClick={() => setDelOpen(true)}>حذف کالا…</Button> : (
+        <div className="space-y-2 rounded-xl border border-danger/40 p-3">
+          <p className="text-xs leading-6 text-muted">کالای بدون سابقه کاملاً پاک می‌شود. کالایی که خرید یا فروش داشته، با ثبت صفر شدن موجودی از انبار و سایت برداشته می‌شود ولی در گزارش‌ها می‌ماند.</p>
+          <Field label="دلیل حذف (الزامی)"><Input value={delReason} onChange={(e) => setDelReason(e.target.value)} /></Field>
+          <div className="flex gap-2"><Button variant="danger" loading={del.isPending} disabled={!delReason.trim()} onClick={() => del.mutate()}>تایید حذف</Button><Button variant="ghost" onClick={() => setDelOpen(false)}>انصراف</Button></div>
         </div>
       )}
       </>}

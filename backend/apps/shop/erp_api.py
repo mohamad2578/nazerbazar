@@ -3,7 +3,9 @@ import csv
 from datetime import date
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q, Sum
+from django.utils import timezone
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, serializers, viewsets
@@ -152,12 +154,14 @@ def inventory_list(request):
     })
 
 
-@api_view(["PATCH"])
+@api_view(["PATCH", "DELETE"])
 @permission_classes([IsAuthenticated, staff.perm_class("catalog.details", "catalog.pricing")])
 def inventory_update(request, pk):
     """ویرایش مشخصات کالا. کد/قفسه/حد سفارش: خرید و انبار؛ قیمت فروش و مصرف‌کننده: فقط فروش؛ قیمت تمام‌شده: خرید و حسابداری."""
     store = featured_store(request)
-    p = get_object_or_404(ShopProduct, pk=pk, store=store)
+    p = get_object_or_404(ShopProduct, pk=pk, store=store, archived_at__isnull=True)
+    if request.method == "DELETE":
+        return _delete_product(request, store, p)
     d = request.data
     me = request.user
     for f, perm in (("sku", "catalog.details"), ("shelf", "catalog.details"), ("min_stock", "catalog.details"),
@@ -183,6 +187,28 @@ def inventory_update(request, pk):
     p.save(update_fields=["sku", "shelf", "min_stock", "cost_price", "price", "old_price", "is_active", "updated_at"])
     # قیمت خرید از فروش پنهان است؛ فقط یک پرچم برمی‌گردد تا فروش بداند قیمتش زیر قیمت تمام‌شده است
     return Response({"ok": True, "below_cost": bool(p.cost_price and p.price and p.price < p.cost_price)})
+
+
+def _delete_product(request, store, p):
+    """حذف کالا از انبار: فقط سرپرست خرید یا مدیر. کالای بی‌سابقه پاک می‌شود؛ کالای دارای سابقه (خرید، سفارش، حرکت انبار)
+    پس از صفر شدن موجودی (با ثبت در دفتر انبار) از انبار و فرم‌ها بیرون می‌رود و سابقه‌اش در گزارش‌ها می‌ماند."""
+    me = staff.unit_of(request.user, store)
+    if not (me == staff.MANAGER or (me == staff.U.PURCHASING and staff.is_head(request.user))):
+        raise PermissionDenied("حذف کالا از انبار فقط با سرپرست واحد خرید یا مدیر فروشگاه است.")
+    reason = str(request.data.get("reason") or "").strip()
+    if not reason:
+        raise ValidationError({"reason": "دلیل حذف را بنویسید."})
+    if p.bundle_items.exists():
+        raise ValidationError({"detail": "این کالا در یک «بسته پیشنهادی» است؛ اول آن را از بسته بردارید."})
+    has_history = p.purchase_items.exists() or p.order_items.exists() or p.movements.exists()
+    with transaction.atomic():
+        if not has_history:
+            p.delete()
+            return Response({"deleted": True, "archived": False})
+        if p.stock:
+            inventory.adjust(p, set_to=0, kind=StockMovement.Kind.ADJUST, note=f"حذف کالا از انبار: {reason}"[:200], by=request.user)
+        ShopProduct.objects.filter(pk=p.pk).update(archived_at=timezone.now(), is_active=False, is_available=False)
+    return Response({"deleted": True, "archived": True})
 
 
 @api_view(["POST"])

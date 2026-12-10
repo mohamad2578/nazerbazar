@@ -27,7 +27,7 @@ from apps.market import price_api
 from apps.observatory import api as observatory
 from apps.orgs import api as orgs
 from apps.shop import api as shop
-from apps.shop import courier_api, erp_api, erp_insights_api as insights, order_api as orders, staff_api
+from apps.shop import courier_api, delivery_api, erp_api, erp_insights_api as insights, order_api as orders, staff_api
 
 router = DefaultRouter()
 router.register("slides", cms.SlideViewSet, basename="slide")
@@ -68,6 +68,7 @@ api = [
     path("auth/login/", accounts.password_login),
     path("auth/register/", accounts.citizen_register),
     path("auth/me/", accounts.me),
+    path("auth/change-password/", accounts.change_password),
     path("auth/token/refresh/", TokenRefreshView.as_view()),
     path("my-store/", orgs.my_store),
     path("store/catalog/", market.store_catalog),
@@ -98,8 +99,14 @@ api = [
     path("courier/stats/", courier_api.courier_stats),
     path("courier/online/", courier_api.courier_online),
     path("public/orders/<str:code>/invoice/", orders.my_order_invoice),
+    path("erp/delivery/", delivery_api.schedule_overview),
+    path("erp/delivery/config/", delivery_api.schedule_config),
+    path("erp/delivery/closures/", delivery_api.closure_add),
+    path("erp/delivery/closures/<int:pk>/", delivery_api.closure_delete),
+    path("public/stores/<int:pk>/delivery-slots/", delivery_api.public_slots),
     path("erp/staff/", staff_api.staff_list),
     path("erp/staff/<int:pk>/", staff_api.staff_detail),
+    path("erp/staff/<int:pk>/password/", staff_api.staff_password),
     path("erp/workbench/", staff_api.workbench),
     path("erp/expiry/", staff_api.expiry_view),
     path("erp/finance-review/", staff_api.finance_review_list),

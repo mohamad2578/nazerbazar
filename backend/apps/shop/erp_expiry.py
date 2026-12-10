@@ -38,7 +38,7 @@ def expiry_report(store, days: int = 60) -> dict:
     """کالاهای منقضی‌شده و نزدیک به انقضا (مانده‌ی هر خرید)؛ days = پنجره‌ی هشدار."""
     today = timezone.localdate()
     limit = today + timedelta(days=days)
-    products = {p.pk: p for p in ShopProduct.objects.filter(store=store, stock__gt=0)}
+    products = {p.pk: p for p in ShopProduct.objects.filter(store=store, stock__gt=0, archived_at__isnull=True)}
     by_product: dict[int, list] = {}
     for it in PurchaseItem.objects.filter(invoice__store=store, invoice__voided_at__isnull=True, product_id__in=list(products)).select_related("invoice"):
         by_product.setdefault(it.product_id, []).append(it)

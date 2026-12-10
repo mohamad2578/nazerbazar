@@ -103,7 +103,7 @@ def create_purchase(store, supplier: Supplier, items: list[dict], *, date: date_
         raise ValidationError({"supplier": "تامین‌کننده متعلق به این فروشگاه نیست."})
     if not items:
         raise ValidationError({"items": "دست‌کم یک کالا به فاکتور اضافه کنید."})
-    products = {p.pk: p for p in ShopProduct.objects.filter(store=store, pk__in=[i["product"] for i in items])}
+    products = {p.pk: p for p in ShopProduct.objects.filter(store=store, archived_at__isnull=True, pk__in=[i["product"] for i in items])}
     lines = []
     for it in items:
         p = products.get(it["product"])

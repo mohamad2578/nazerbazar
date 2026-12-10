@@ -125,7 +125,7 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         StockMovement.objects.filter(store=store, kind=StockMovement.Kind.SALE, created_at__gte=since)
         .values_list("product").annotate(n=Sum("qty"))
     )
-    qs = ShopProduct.objects.filter(store=store).order_by("name")
+    qs = ShopProduct.objects.filter(store=store, archived_at__isnull=True).order_by("name")
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(sku__icontains=q) | Q(brand__icontains=q))
     rows = []

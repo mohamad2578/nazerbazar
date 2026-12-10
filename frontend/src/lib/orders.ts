@@ -1,3 +1,4 @@
+import { jalaliLabel } from "../components/JalaliDate";
 import { dateTime, toEn, webMapLink } from "./format";
 
 export type OrderItemT = {
@@ -13,6 +14,7 @@ export type OrderT = {
   status: string; status_display: string; store_note: string; created_at: string; payment_url?: string;
   courier: number | null; courier_name: string; courier_mobile: string; assigned_at: string | null; delivered_at: string | null;
   approved_at?: string | null; finance_checked_at?: string | null; finance_note?: string;
+  delivery_date?: string | null; delivery_start?: string | null; delivery_end?: string | null; schedule_note?: string;
   items: OrderItemT[];
   events: { status_display: string; note: string; created_at: string }[];
 };
@@ -64,4 +66,11 @@ export function printInvoice(o: OrderT) {
   w.document.write(html);
   w.document.close();
   return true;
+}
+
+/** متن زمان ارسال سفارش: «۱۴۰۵/۰۲/۱۰ ۰۹:۰۰–۱۱:۰۰» یا «در اسرع وقت» */
+export function slotText(o: { delivery_date?: string | null; delivery_start?: string | null; delivery_end?: string | null }) {
+  if (!o.delivery_date) return "در اسرع وقت";
+  const t = (v?: string | null) => (v ? v.slice(0, 5) : "");
+  return `${jalaliLabel(o.delivery_date)} ${t(o.delivery_start)}${o.delivery_end ? `–${t(o.delivery_end)}` : ""}`.trim();
 }

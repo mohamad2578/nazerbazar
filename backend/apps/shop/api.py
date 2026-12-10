@@ -122,7 +122,7 @@ class ShopCategoryViewSet(viewsets.ModelViewSet):
 class MyShopProductViewSet(ScopedModelViewSet):
     """مدیریت محصولات فروشگاه اینترنتی توسط خود فروشگاه (و نظارت سطوح بالاتر)."""
 
-    queryset = ShopProduct.objects.select_related("store", "category")
+    queryset = ShopProduct.objects.select_related("store", "category").filter(archived_at__isnull=True)
     serializer_class = ShopProductSerializer
     read_roles = ("governorate", "samt", "chamber", "union", "store")
     write_roles = ("store",)

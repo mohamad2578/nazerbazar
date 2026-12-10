@@ -137,7 +137,7 @@ def reorder_suggestions(store, cover_days: int = 30) -> list[dict]:
                             .values_list("product", "invoice__supplier", "invoice__supplier__name")):
         last_supplier[pid] = (sid, sname)
     out = []
-    for p in ShopProduct.objects.filter(store=store, stock__isnull=False).order_by("name"):
+    for p in ShopProduct.objects.filter(store=store, stock__isnull=False, archived_at__isnull=True).order_by("name"):
         daily = sold.get(p.pk, 0) / 30
         cover = round(p.stock / daily, 1) if daily else None
         need = ceil(daily * cover_days)

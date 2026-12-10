@@ -70,6 +70,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "status", "status_display", "store_note", "created_at", "items", "events", "payment_url",
             "courier", "courier_name", "courier_mobile", "assigned_at", "picked_at", "delivered_at",
             "approved_at", "finance_checked_at", "finance_note",
+            "delivery_date", "delivery_start", "delivery_end", "schedule_note",
         ]
 
     def to_representation(self, instance):
@@ -121,7 +122,7 @@ class OrderViewSet(ScopedModelViewSet):
     read_roles = ("governorate", "samt", "chamber", "union", "store")
     write_roles = ("store",)
     http_method_names = ["get", "post", "head", "options"]
-    filterset_fields = ["status", "store", "delivery", "payment_status", "payment_method", "courier"]
+    filterset_fields = ["status", "store", "delivery", "payment_status", "payment_method", "courier", "delivery_date"]
     search_fields = ["code", "customer_name", "customer_phone", "invoice_no"]
 
     def get_queryset(self):
@@ -169,6 +170,21 @@ class OrderViewSet(ScopedModelViewSet):
 
         order = self.get_object()
         order_documents.finance_review(order, request.user, bool(request.data.get("checked", True)), str(request.data.get("note") or ""))
+        order.refresh_from_db()
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=["post"])
+    def schedule(self, request, pk=None):
+        """تعیین یا تغییر زمان ارسال یک سفارش؛ فقط سرپرست واحد فروش یا مدیر فروشگاه: {delivery_date, delivery_start, delivery_end, note}"""
+        from . import delivery
+
+        order = self.get_object()
+        if not order.store.is_featured or not (staff.unit_of(request.user, order.store) == staff.MANAGER
+                                                or (staff.unit_of(request.user, order.store) == "sales" and staff.is_head(request.user))):
+            raise PermissionDenied("زمان ارسال را فقط سرپرست واحد فروش یا مدیر فروشگاه تعیین می‌کند.")
+        d = request.data
+        delivery.schedule_order(order, by=request.user, date_value=d.get("delivery_date"), start_value=d.get("delivery_start"),
+                                end_value=d.get("delivery_end"), note=str(d.get("note") or "").strip())
         order.refresh_from_db()
         return Response(self.get_serializer(order).data)
 

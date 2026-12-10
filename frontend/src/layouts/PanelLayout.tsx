@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  Activity, AlertTriangle, History, MessageSquareText, SlidersHorizontal, BadgePercent, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, DatabaseBackup, FileSpreadsheet, GalleryHorizontal, Globe2, Home, Landmark, LogOut, Map, Menu, MessageSquareWarning,
+  Activity, AlertTriangle, History, MessageSquareText, SlidersHorizontal, BadgePercent, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, DatabaseBackup, FileSpreadsheet, GalleryHorizontal, Globe2, Home, KeyRound, Landmark, LogOut, Map, Menu, MessageSquareWarning,
   Bike, Calculator, CalendarClock, LineChart, ShieldCheck, UsersRound, LayoutDashboard, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Ticket, Truck, Users, UserRound, X,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { ChangePasswordSheet } from "../components/ChangePassword";
 import { cx } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth, type Role } from "../lib/auth";
@@ -58,6 +59,7 @@ export const NAV: Item[] = [
   { to: "/panel/erp/invoices", label: "فاکتورهای فروش", icon: FileSpreadsheet, units: ["sales", "accounting"], roles: ["store"], featured: true },
   { to: "/panel/erp/finance-review", label: "بررسی مالی فاکتورها", icon: ShieldCheck, roles: ["store"], featured: true, units: ["accounting"] },
   { to: "/panel/erp/expiry", label: "تاریخ انقضا", icon: CalendarClock, roles: ["store"], featured: true, units: ["purchasing", "warehouse", "accounting"] },
+  { to: "/panel/erp/delivery", label: "زمان‌بندی ارسال", short: "ارسال", icon: CalendarClock, roles: ["store"], featured: true, units: ["sales", "warehouse"] },
   { to: "/panel/erp/staff", label: "واحدها و کارکنان", icon: UsersRound, roles: ["store"], featured: true, units: ALL_UNITS },
   { to: "/panel/erp/settings", label: "تنظیمات مالی و درگاه", icon: SlidersHorizontal, roles: ["store"], featured: true },
   { to: "/panel/couriers", label: "مدیریت پیک", short: "پیک‌ها", icon: Bike, units: ["warehouse", "accounting"], roles: ["store"], mobile: true },
@@ -89,6 +91,7 @@ export const NAV: Item[] = [
 export default function PanelLayout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [pwdOpen, setPwdOpen] = useState(false);
   const loc = useLocation();
   const nav = useNavigate();
   const role = user!.role;
@@ -141,6 +144,9 @@ export default function PanelLayout() {
       </div>
       <div className="border-t border-line p-3">
         <Link to="/" className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-surface-2"><Globe2 className="size-[18px]" /> سایت عمومی</Link>
+        <button onClick={() => setPwdOpen(true)} className="flex h-10 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-surface-2">
+          <KeyRound className="size-[18px]" /> رمز عبور من
+        </button>
         <button onClick={() => { logout(); nav("/"); }} className="flex h-10 w-full items-center gap-3 rounded-xl px-3 text-sm text-danger hover:bg-danger-soft">
           <LogOut className="size-[18px]" /> خروج
         </button>
@@ -166,6 +172,7 @@ export default function PanelLayout() {
           {!!notif.data?.unread && <span className="absolute right-1.5 top-1.5 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">{num(notif.data.unread)}</span>}
         </Link>
       </header>
+      {pwdOpen && <ChangePasswordSheet onClose={() => setPwdOpen(false)} />}
       <main key={loc.pathname} className="mx-auto max-w-6xl px-4 py-5 pb-24 lg:pb-8">
         <Outlet />
       </main>

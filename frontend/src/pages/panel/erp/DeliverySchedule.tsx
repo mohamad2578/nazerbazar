@@ -8,6 +8,8 @@ import { useAuth } from "../../../lib/auth";
 import { num, telLink, toman, toToman } from "../../../lib/format";
 import { toIntRial } from "../../../lib/erp";
 import { ORDER_TONE, slotText, type OrderT } from "../../../lib/orders";
+import { unitOf } from "../../../lib/units";
+import { OrderSheet } from "../Orders";
 
 type Win = { weekday: number; start: string; end: string; capacity: number; is_active: boolean };
 type Brief = { id: number; code: string; customer_name: string; customer_phone: string; items: number | null; total: number | null; payment: string; paid: boolean | null; note: string; status: string; status_display: string; address: string; delivery_date: string | null; delivery_start: string | null; delivery_end: string | null; schedule_note: string };
@@ -192,37 +194,15 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
   );
 }
 
+/** جزئیات کامل سفارش (همان پنجره‌ی صفحه‌ی سفارش‌ها) با ادامه‌ی مراحل خرید: تایید، آماده‌سازی، پیک، تحویل و لغو */
 function PickedSheet({ id, onClose }: { id: number; onClose: () => void }) {
+  const { user } = useAuth();
   const q = useQuery({ queryKey: ["order", id], queryFn: () => api.get<OrderT>(`/orders/${id}/`) });
-  const o = q.data;
-  return (
-    <Sheet open onClose={onClose} title="جزئیات سفارش و زمان ارسال">
-      {!o ? <Loading /> : (
-        <div className="space-y-3">
-          <div className="rounded-xl bg-surface-2 p-3 text-sm leading-7">
-            <div className="flex items-center justify-between"><b dir="ltr">{o.code}</b><Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge></div>
-            <div className="font-medium">{o.customer_name}</div>
-            {o.customer_phone && <a href={telLink(o.customer_phone)} dir="ltr" className="block text-right text-brand tabular">{o.customer_phone}</a>}
-            {o.address && <div className="text-xs text-muted">{o.address}</div>}
-            {o.note && <div className="mt-1 rounded-lg bg-surface p-2 text-xs">توضیح مشتری: {o.note}</div>}
-          </div>
-          <div>
-            <div className="mb-1 text-xs font-semibold text-muted">اقلام سفارش</div>
-            <div className="divide-y divide-line rounded-xl border border-line text-sm">
-              {o.items.map((it, i) => (
-                <div key={i} className="flex items-center justify-between gap-2 px-3 py-2">
-                  <span className="min-w-0">{it.name}{it.bundle_name && <span className="text-xs text-muted"> · {it.bundle_name}</span>}</span>
-                  <span className="shrink-0 tabular text-xs text-muted">{num(it.quantity)} {it.unit_display}</span>
-                </div>
-              ))}
-            </div>
-            {o.total != null && <div className="mt-2 flex items-center justify-between text-sm"><span className="text-muted">{o.payment_method_display} · {o.payment_status_display}</span><b className="tabular">{toman(o.total)}</b></div>}
-          </div>
-          <ScheduleBox order={o} />
-        </div>
-      )}
-    </Sheet>
-  );
+  if (!q.data) return <Sheet open onClose={onClose} title="سفارش"><Loading /></Sheet>;
+  const unit = unitOf(user);
+  const featured = !!user!.store?.is_featured;
+  const canAct = (user!.role === "store" && (!featured || unit === "manager" || unit === "sales" || unit === "warehouse")) || user!.role === "admin";
+  return <OrderSheet order={q.data} canAct={canAct} unit={featured ? unit : null} isHead={!!user!.store?.is_head} onClose={onClose} />;
 }
 
 function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {

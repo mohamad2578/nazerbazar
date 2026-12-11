@@ -118,7 +118,7 @@ export default function Orders() {
   );
 }
 
-function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: OrderT; canAct: boolean; unit: Unit | null; isHead: boolean; onClose: () => void }) {
+export function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: OrderT; canAct: boolean; unit: Unit | null; isHead: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [note, setNote] = useState("");
@@ -128,6 +128,8 @@ function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: OrderT; c
       toast("وضعیت سفارش به‌روز شد");
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["orders-summary"] });
+      qc.invalidateQueries({ queryKey: ["delivery"] });
+      qc.invalidateQueries({ queryKey: ["workbench"] });
       onClose();
     },
     onError: (e: Error) => toast(e.message, "danger"),

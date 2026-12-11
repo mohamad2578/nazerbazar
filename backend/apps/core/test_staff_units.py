@@ -477,6 +477,24 @@ class StaffUnitTests(Base):
         for slot in set(got):
             self.assertLessEqual(got.count(slot), 1 if slot[1] == "09:00:00" else 2)
 
+    def test_order_tracking_events_actor_and_unpaid_search(self):
+        self._windows()
+        day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]
+        oid = self._slot_order(day, "15:00").data["id"]                # آنلاین و پرداخت‌نشده
+        sales = self.c(self.u["sales"])
+        self.assertEqual(sales.get(f"/api/orders/{oid}/").status_code, 404)           # بدون track دیده نمی‌شود
+        d = sales.get(f"/api/orders/{oid}/", {"track": 1})
+        self.assertEqual(d.status_code, 200, d.data)
+        self.assertEqual(d.data["events"][0]["status"], "awaiting_payment")
+        self.assertIn("actor_label", d.data["events"][0])
+        self.assertEqual(self.c(self.u["warehouse"]).get(f"/api/orders/{oid}/", {"track": 1}).status_code, 404)
+        found = sales.get("/api/orders/", {"search": self.buyer.mobile, "track": 1})
+        self.assertTrue(any(r["id"] == oid for r in found.data["results"]))
+        # مشتری نام انجام‌دهنده را نمی‌بیند
+        mine = self.client_for(self.buyer).get("/api/public/orders/mine/").data
+        rows = mine["results"] if isinstance(mine, dict) else mine
+        self.assertNotIn("actor_label", rows[0]["events"][0])
+
     def test_sales_head_reschedules_order_and_closure(self):
         self._windows()
         day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]

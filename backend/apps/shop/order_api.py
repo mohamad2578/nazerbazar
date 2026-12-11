@@ -95,11 +95,31 @@ class OrderSerializer(serializers.ModelSerializer):
             data.pop("finance_checked_at", None)
         return data
 
+    UNIT_FA = {"manager": "مدیر فروشگاه", "sales": "واحد فروش", "warehouse": "واحد انبار", "accounting": "واحد مالی", "purchasing": "واحد خرید"}
+
+    def _actor_label(self, o, actor) -> str:
+        if actor is None:
+            return "سامانه"
+        if o.courier_id and o.courier.user_id == actor.pk:
+            return "پیک"
+        unit = staff.unit_of(actor, o.store) if o.store.is_featured else ("manager" if o.store.owner_id == actor.pk else None)
+        if unit:
+            return self.UNIT_FA.get(unit, "فروشگاه")
+        return "مشتری" if actor.pk == o.customer_id else "سامانه"
+
     def get_events(self, o):
-        return [
-            {"status_display": e.get_status_display(), "note": e.note, "created_at": e.created_at}
-            for e in o.events.all()
-        ]
+        out = []
+        # نام و واحدِ انجام‌دهنده فقط برای کارکنان فروشگاه و فقط در جزئیات یک سفارش (برای پیگیری)
+        user = getattr(self.context.get("request"), "user", None)
+        view = self.context.get("view")
+        who = bool(user and user.is_authenticated and user.role == "store" and getattr(view, "action", None) in ("retrieve", "transition"))
+        for e in o.events.all():
+            row = {"status": e.status, "status_display": e.get_status_display(), "note": e.note, "created_at": e.created_at}
+            if who:
+                row["actor_label"] = self._actor_label(o, e.actor)
+                row["actor_name"] = (e.actor.full_name if e.actor and e.actor_id != o.customer_id else "") or ""
+            out.append(row)
+        return out
 
     def get_list_total(self, o):
         """جمع قیمت مصرف‌کننده پیش از هر تخفیف."""
@@ -121,7 +141,7 @@ class OrderViewSet(ScopedModelViewSet):
     """کارتابل سفارش‌های فروشگاه (و مشاهده برای سطوح نظارتی)."""
     union_section = "orders"
 
-    queryset = Order.objects.select_related("store", "courier__user").prefetch_related("items", "events")
+    queryset = Order.objects.select_related("store", "courier__user").prefetch_related("items", "events__actor")
     serializer_class = OrderSerializer
     read_roles = ("governorate", "samt", "chamber", "union", "store")
     write_roles = ("store",)
@@ -131,9 +151,13 @@ class OrderViewSet(ScopedModelViewSet):
 
     def get_queryset(self):
         # سفارش پرداخت‌نشده‌ی اینترنتی هنوز سفارش فروشگاه نیست
-        qs = super().get_queryset().exclude(status=Order.Status.AWAITING_PAYMENT)
+        qs = super().get_queryset()
         u = self.request.user
         store = store_of(u)
+        # «پیگیری سفارش» (?track=1): مدیر، فروش و مالی سفارش پرداخت‌نشده را هم می‌بینند تا به مشتری پاسخ بدهند
+        tracking = self.request.query_params.get("track") == "1" and store and staff.unit_of(u, store) in (staff.MANAGER, "sales", "accounting")
+        if not tracking:
+            qs = qs.exclude(status=Order.Status.AWAITING_PAYMENT)
         if store and store.is_featured:
             unit = staff.unit_of(u, store)
             if unit == "purchasing" or unit is None:

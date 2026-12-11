@@ -195,9 +195,9 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
 }
 
 /** جزئیات کامل سفارش (همان پنجره‌ی صفحه‌ی سفارش‌ها) با ادامه‌ی مراحل خرید: تایید، آماده‌سازی، پیک، تحویل و لغو */
-function PickedSheet({ id, onClose }: { id: number; onClose: () => void }) {
+export function PickedSheet({ id, onClose }: { id: number; onClose: () => void }) {
   const { user } = useAuth();
-  const q = useQuery({ queryKey: ["order", id], queryFn: () => api.get<OrderT>(`/orders/${id}/`) });
+  const q = useQuery({ queryKey: ["order", id], queryFn: () => api.get<OrderT>(`/orders/${id}/`, { track: 1 }) });
   if (!q.data) return <Sheet open onClose={onClose} title="سفارش"><Loading /></Sheet>;
   const unit = unitOf(user);
   const featured = !!user!.store?.is_featured;

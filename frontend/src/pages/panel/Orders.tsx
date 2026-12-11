@@ -9,6 +9,7 @@ import { printFinanceCopy, printSalesInvoice, printWarehouseSlip, type FinanceDo
 import { unitOf, type Unit } from "../../lib/units";
 import { ORDER_TONE, PAY_TONE, slotText, type OrderT } from "../../lib/orders";
 import { ScheduleBox } from "./erp/DeliverySchedule";
+import OrderTracker from "../../components/OrderTracker";
 
 /** اقدام بعدی مجاز فروشنده در هر وضعیت */
 const NEXT: Record<string, { status: string; label: string }[]> = {
@@ -118,8 +119,11 @@ export default function Orders() {
   );
 }
 
-export function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: OrderT; canAct: boolean; unit: Unit | null; isHead: boolean; onClose: () => void }) {
+export function OrderSheet({ order: orderProp, canAct, unit, isHead, onClose }: { order: OrderT; canAct: boolean; unit: Unit | null; isHead: boolean; onClose: () => void }) {
   const qc = useQueryClient();
+  // جزئیات تازه از سرور (با نام انجام‌دهنده‌ی هر مرحله)؛ تا رسیدن آن، همان ردیف فهرست نمایش داده می‌شود
+  const detail = useQuery({ queryKey: ["order-detail", orderProp.id], queryFn: () => api.get<OrderT>(`/orders/${orderProp.id}/`, { track: 1 }), refetchInterval: 30_000 });
+  const order = detail.data ?? orderProp;
   const toast = useToast();
   const [note, setNote] = useState("");
   const m = useMutation({
@@ -163,6 +167,8 @@ export function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: Or
         <Badge tone={ORDER_TONE[order.status]}>{order.status_display}</Badge>
         <span className="text-xs text-muted">{dateTime(order.created_at)}</span>
       </div>
+
+      <OrderTracker order={order} />
 
       {work && <div className="mt-4">{ActionsBlock}</div>}
 
@@ -243,16 +249,19 @@ export function OrderSheet({ order, canAct, unit, isHead, onClose }: { order: Or
 
       {!work && ActionsBlock}
 
-      <ol className="mt-5 space-y-3 border-r-2 border-line pr-4">
-        {order.events.map((e, i) => (
-          <li key={i} className="relative">
-            <span className="absolute -right-[23px] top-1.5 size-3 rounded-full border-2 border-surface bg-brand" />
-            <div className="text-sm font-medium">{e.status_display}</div>
-            {e.note && <div className="text-sm text-muted">{e.note}</div>}
-            <div className="text-[11px] text-muted">{dateTime(e.created_at)}</div>
-          </li>
-        ))}
-      </ol>
+      <details className="mt-5 rounded-xl border border-line p-3 text-sm">
+        <summary className="cursor-pointer font-medium">تاریخچه کامل رویدادها ({num(order.events.length)})</summary>
+        <ol className="mt-3 space-y-3 border-r-2 border-line pr-4">
+          {(order.events as (OrderT["events"][number] & { actor_label?: string; actor_name?: string })[]).map((e, i) => (
+            <li key={i} className="relative">
+              <span className="absolute -right-[23px] top-1.5 size-3 rounded-full border-2 border-surface bg-brand" />
+              <div className="text-sm font-medium">{e.status_display}</div>
+              {e.note && <div className="text-sm text-muted">{e.note}</div>}
+              <div className="text-[11px] text-muted">{dateTime(e.created_at)}{e.actor_label && ` · ${e.actor_label}`}{e.actor_name && ` (${e.actor_name})`}</div>
+            </li>
+          ))}
+        </ol>
+      </details>
     </Sheet>
   );
 }

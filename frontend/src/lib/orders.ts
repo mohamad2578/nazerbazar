@@ -19,6 +19,22 @@ export type OrderT = {
   events: { status_display: string; note: string; created_at: string }[];
 };
 
+/** وضعیت فعلی سفارش به زبان ساده: عنوان کوتاه + اینکه توپ دست کیست */
+export function stageInfo(o: OrderT): { title: string; detail: string } {
+  const delivery = o.delivery === "delivery";
+  switch (o.status) {
+    case "awaiting_payment": return { title: "پرداخت انجام نشده", detail: "مشتری هنوز پرداخت اینترنتی را کامل نکرده است؛ سفارش به فروشگاه نرسیده." };
+    case "new": return { title: "منتظر تایید واحد فروش", detail: "سفارش ثبت شده ولی هنوز واحد فروش آن را تایید نکرده است؛ بعد از تایید برای انبار می‌رود." };
+    case "confirmed": return { title: "تایید شده — منتظر انبار", detail: "واحد فروش تایید کرده است. انبار هنوز آماده‌سازی را شروع نکرده است." };
+    case "preparing": return { title: "انبار در حال آماده‌سازی", detail: "انبار شروع به جمع‌آوری اقلام کرده است؛ هنوز بسته آماده نیست." };
+    case "ready": return { title: delivery ? "بسته آماده است — منتظر تحویل به پیک" : "بسته آماده است — منتظر مراجعه‌ی مشتری", detail: delivery ? (o.courier_name ? `بسته آماده است و پیک (${o.courier_name}) تعیین شده؛ هنوز تحویل پیک نشده است.` : "بسته آماده است ولی هنوز پیکی برایش تعیین نشده است.") : "مشتری باید برای دریافت به فروشگاه بیاید." };
+    case "out_for_delivery": return { title: "بسته در دست پیک است", detail: `پیک${o.courier_name ? ` (${o.courier_name})` : ""} بسته را تحویل گرفته و در مسیر مشتری است.` };
+    case "delivered": return { title: "به مشتری تحویل شد", detail: o.delivered_at ? `تحویل نهایی: ${new Date(o.delivered_at).toLocaleString("fa-IR")}` : "سفارش با موفقیت تحویل شده است." };
+    case "canceled": return { title: "سفارش لغو شده است", detail: "این سفارش لغو شده و ادامه ندارد." };
+    default: return { title: o.status_display, detail: "" };
+  }
+}
+
 export const ORDER_TONE: Record<string, "neutral" | "brand" | "ok" | "warn" | "danger"> = {
   awaiting_payment: "warn", new: "warn", confirmed: "brand", preparing: "brand", ready: "ok", out_for_delivery: "brand", delivered: "neutral", canceled: "danger",
 };

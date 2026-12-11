@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity, AlertTriangle, History, MessageSquareText, SlidersHorizontal, BadgePercent, BarChart3, Bell, Boxes, Building2, ClipboardCheck, ClipboardList, DatabaseBackup, FileSpreadsheet, GalleryHorizontal, Globe2, Home, KeyRound, Landmark, LogOut, Map, Menu, MessageSquareWarning,
-  Bike, Calculator, CalendarClock, LineChart, ShieldCheck, UsersRound, LayoutDashboard, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Ticket, Truck, Users, UserRound, X,
+  Bike, Search, Calculator, CalendarClock, LineChart, ShieldCheck, UsersRound, LayoutDashboard, Newspaper, Package, PackageSearch, Settings2, ShoppingBag, ShoppingCart, Store, Tags, Ticket, Truck, Users, UserRound, X,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -59,6 +59,7 @@ export const NAV: Item[] = [
   { to: "/panel/erp/invoices", label: "فاکتورهای فروش", icon: FileSpreadsheet, units: ["sales", "accounting"], roles: ["store"], featured: true },
   { to: "/panel/erp/finance-review", label: "بررسی مالی فاکتورها", icon: ShieldCheck, roles: ["store"], featured: true, units: ["accounting"] },
   { to: "/panel/erp/expiry", label: "تاریخ انقضا", icon: CalendarClock, roles: ["store"], featured: true, units: ["purchasing", "warehouse", "accounting"] },
+  { to: "/panel/erp/track", label: "پیگیری سفارش", short: "پیگیری", icon: Search, roles: ["store"], featured: true, units: ["sales", "accounting"], mobile: true },
   { to: "/panel/erp/delivery", label: "زمان‌بندی ارسال", short: "ارسال", icon: CalendarClock, roles: ["store"], featured: true, units: ["sales", "warehouse"] },
   { to: "/panel/erp/staff", label: "واحدها و کارکنان", icon: UsersRound, roles: ["store"], featured: true, units: ALL_UNITS },
   { to: "/panel/erp/settings", label: "تنظیمات مالی و درگاه", icon: SlidersHorizontal, roles: ["store"], featured: true },

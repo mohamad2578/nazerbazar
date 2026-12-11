@@ -100,6 +100,7 @@ export default function DeliverySchedule() {
   const q = useQuery({ queryKey: ["delivery", days], queryFn: () => api.get<Overview>("/erp/delivery/", { days }) });
   const [picked, setPicked] = useState<Brief | null>(null);
   const [cfg, setCfg] = useState(false);
+  const [adv, setAdv] = useState(false);
   const d = q.data;
   return (
     <div className="space-y-4">
@@ -107,10 +108,16 @@ export default function DeliverySchedule() {
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : d && (
         <>
           <HoursSummary c={d.config} />
-          {!d.enabled && <Card className="p-3 text-sm text-muted">هنوز بازه‌ای تعریف نشده؛ مشتری زمان انتخاب نمی‌کند و سفارش‌ها «در اسرع وقت» ارسال می‌شوند. {d.can_manage && "از «تنظیم بازه‌ها» شروع کنید."}</Card>}
+          {!d.enabled && (
+            <Card className="space-y-2 border-brand/40 bg-brand-soft/40 p-4">
+              <h3 className="font-semibold">هنوز زمان تحویل تعریف نشده</h3>
+              <p className="text-sm leading-7 text-muted">تا زمان تحویل تعریف نکنید، مشتری زمانی نمی‌بیند و سفارش‌ها «در اسرع وقت» می‌روند. تعریفش حدود یک دقیقه طول می‌کشد و فقط چند سؤال ساده دارد.</p>
+              {d.can_manage ? <Button onClick={() => setCfg(true)}>شروع تنظیم زمان تحویل</Button> : <p className="text-xs text-muted">این تنظیم را مدیر فروشگاه یا سرپرست فروش انجام می‌دهد.</p>}
+            </Card>
+          )}
           {d.board[0].overdue.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-danger">گذشته‌ی ارسال‌نشده ({num(d.board[0].overdue.length)})</h3>{d.board[0].overdue.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
           {d.board[0].unscheduled.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-warn">بدون زمان ارسال — در اسرع وقت ({num(d.board[0].unscheduled.length)})</h3>{d.board[0].unscheduled.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
-          {d.board.slice(1).map((day) => (
+          {d.board.slice(1).filter((day) => d.enabled || !!day.total || day.closed).map((day) => (
             <Card key={day.date} className="space-y-2 p-3">
               <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">{day.weekday} {jalaliLabel(day.date!)}</h3>
                 {day.closed ? <Badge tone="danger">تعطیل{day.closed_note && `: ${day.closed_note}`}</Badge> : <Badge>{num(day.total ?? 0)} سفارش</Badge>}</div>
@@ -125,7 +132,8 @@ export default function DeliverySchedule() {
             </Card>
           ))}
           <Button variant="ghost" onClick={() => setDays(days + 4)}>نمایش روزهای بیشتر</Button>
-          {cfg && <ConfigSheet o={d} onClose={() => setCfg(false)} />}
+          {cfg && <SimpleSetup o={d} onClose={() => setCfg(false)} onAdvanced={() => { setCfg(false); setAdv(true); }} />}
+          {adv && <ConfigSheet o={d} onClose={() => setAdv(false)} />}
         </>
       )}
       {picked && <PickedSheet id={picked.id} onClose={() => setPicked(null)} />}
@@ -268,5 +276,122 @@ function HoursSummary({ c }: { c: Overview["config"] }) {
       <span>زمان تحویل: <b>{c.slot_mode === "auto" ? "خودکار بر اساس ترتیب سفارش" : "انتخاب مشتری"}</b></span>
       <span>هزینه ارسال: <b>{c.delivery_fee ? toman(c.delivery_fee) : "رایگان"}</b>{c.delivery_fee > 0 && c.free_delivery_over ? <> · رایگان بالای <b>{toman(c.free_delivery_over)}</b></> : null}</span>
     </Card>
+  );
+}
+
+
+type Band = { start: string; end: string; capacity: number };
+const sig = (ws: Win[]) => ws.map((w) => `${w.start}|${w.end}|${w.capacity}`).sort().join(",");
+
+/** تنظیم ساده‌ی ارسال: چند سؤال کوتاه به‌جای جدول هفتگی. اگر هر روز برنامه‌ی متفاوتی دارد، «تنظیم پیشرفته» را پیشنهاد می‌دهد. */
+function SimpleSetup({ o, onClose, onAdvanced }: { o: Overview; onClose: () => void; onAdvanced: () => void }) {
+  const qc = useQueryClient(); const toast = useToast();
+  const c = o.config;
+  const wins = c.windows;
+  const byDay = new Map<number, Win[]>();
+  wins.forEach((w) => byDay.set(w.weekday, [...(byDay.get(w.weekday) ?? []), w]));
+  const sigs = new Set([...byDay.values()].map(sig));
+  const uniform = wins.every((w) => w.is_active) && sigs.size <= 1;
+  const first = [...byDay.values()][0];
+  const [days, setDays] = useState<number[]>(first ? [...byDay.keys()] : [5, 6, 0, 1, 2]);
+  const [bands, setBands] = useState<Band[]>(first ? first.map((w) => ({ start: w.start, end: w.end, capacity: w.capacity })).sort((a, b) => a.start.localeCompare(b.start))
+    : [{ start: "10:00", end: "12:00", capacity: 20 }, { start: "12:00", end: "14:00", capacity: 20 }]);
+  const [hasHours, setHasHours] = useState(!!c.open_time);
+  const [openT, setOpenT] = useState(c.open_time || "08:00"); const [closeT, setCloseT] = useState(c.close_time || "16:00");
+  const [mode, setMode] = useState<"choose" | "auto">(wins.length ? c.slot_mode : "auto");
+  const [fee, setFee] = useState(c.delivery_fee ? String(toToman(c.delivery_fee)) : "");
+  const [freeOver, setFreeOver] = useState(c.free_delivery_over ? String(toToman(c.free_delivery_over)) : "");
+  const setBand = (i: number, p: Partial<Band>) => setBands(bands.map((b, j) => (j === i ? { ...b, ...p } : b)));
+  const addBand = () => { const last = bands[bands.length - 1]; const st = last ? last.end : "10:00"; setBands([...bands, { start: st, end: addMin(st, 120), capacity: last?.capacity ?? 20 }]); };
+  const badBand = bands.some((b) => !b.start || !b.end || b.end <= b.start);
+  const noBand = uniform && (!bands.length || !days.length);
+
+  const save = useMutation({
+    mutationFn: () => api.put("/erp/delivery/config/", {
+      lead_minutes: c.lead_minutes, days_ahead: Math.max(c.days_ahead, 3), slot_mode: mode,
+      open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "",
+      delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null,
+      windows: uniform ? days.flatMap((d) => bands.map((b) => ({ weekday: d, ...b, is_active: true }))) : wins,
+    }),
+    onSuccess: () => { toast("تنظیمات ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+
+  let from = 1;
+  const plan = bands.map((b) => { const r = { b, from, to: from + b.capacity - 1 }; from += b.capacity; return r; });
+  const Step = ({ n, title, children }: { n: number; title: string; children: React.ReactNode }) => (
+    <section className="rounded-2xl border border-line p-3.5">
+      <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold"><span className="grid size-6 place-items-center rounded-full bg-brand text-xs text-brand-ink">{num(n)}</span>{title}</h3>
+      {children}
+    </section>
+  );
+  return (
+    <Sheet open onClose={onClose} title="تنظیم زمان تحویل و هزینه ارسال" wide
+      footer={<Button className="w-full" loading={save.isPending} disabled={badBand || noBand || (hasHours && openT >= closeT)} onClick={() => save.mutate()}>ذخیره</Button>}>
+      <div className="space-y-3">
+        <Step n={1} title="فروشگاه از چه ساعتی تا چه ساعتی سفارش‌ها را می‌گیرد؟">
+          <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={hasHours} onChange={(e) => setHasHours(e.target.checked)} /> ساعت کاری مشخصی دارم</label>
+          {hasHours && <div className="flex flex-wrap items-center gap-2 text-sm">از ساعت <TimeSelect value={openT} onChange={setOpenT} className="w-28" /> تا ساعت <TimeSelect value={closeT} onChange={setCloseT} className="w-28" /></div>}
+          <p className="mt-2 text-xs leading-6 text-muted">سفارشی که بعد از ساعت پایان ثبت شود، از فردا حساب می‌شود و به مشتری گفته می‌شود فروشگاه بسته است.</p>
+        </Step>
+
+        <Step n={2} title="در چه روزهایی ارسال دارید؟">
+          {uniform ? (
+            <div className="flex flex-wrap gap-1.5">
+              {WEEK_ORDER.map((d) => <button key={d} type="button" onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}
+                className={cx("h-10 rounded-xl border px-3.5 text-sm", days.includes(d) ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface")}>{c.weekdays[d]}</button>)}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-warn-soft p-2.5 text-xs leading-6 text-warn">برنامه‌ی ارسال روزهای شما با هم فرق دارد (مثلاً هر روز بازه‌ی متفاوتی دارد) و اینجا قابل نمایش ساده نیست. برای تغییر آن‌ها «تنظیم پیشرفته» را بزنید. بقیه‌ی گزینه‌ها همین‌جا ذخیره می‌شود و بازه‌ها دست‌نخورده می‌مانند.</p>
+          )}
+        </Step>
+
+        {uniform && <Step n={3} title="ارسال در چه بازه‌هایی انجام می‌شود؟">
+          <div className="space-y-2">
+            {bands.map((b, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 p-2.5">
+                <span className="text-sm">از</span><TimeSelect value={b.start} onChange={(v) => setBand(i, { start: v })} className="w-24" />
+                <span className="text-sm">تا</span><TimeSelect value={b.end} onChange={(v) => setBand(i, { end: v })} className="w-24" />
+                <span className="mr-1 text-sm">حداکثر</span>
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => setBand(i, { capacity: Math.max(1, b.capacity - 5) })} className="grid size-9 place-items-center rounded-lg bg-surface text-lg" aria-label="کمتر">−</button>
+                  <span className="w-9 text-center tabular font-semibold">{num(b.capacity)}</span>
+                  <button type="button" onClick={() => setBand(i, { capacity: b.capacity + 5 })} className="grid size-9 place-items-center rounded-lg bg-surface text-lg" aria-label="بیشتر">+</button>
+                </div>
+                <span className="text-sm">سفارش</span>
+                {bands.length > 1 && <button type="button" onClick={() => setBands(bands.filter((_, j) => j !== i))} className="mr-auto" aria-label="حذف بازه"><Trash2 className="size-4 text-danger" /></button>}
+              </div>
+            ))}
+          </div>
+          <Button variant="soft" className="mt-2" onClick={addBand}><Plus className="size-4" /> افزودن بازه</Button>
+          {badBand && <p className="mt-2 text-xs text-danger">ساعت پایان هر بازه باید بعد از ساعت شروعش باشد.</p>}
+        </Step>}
+
+        <Step n={uniform ? 4 : 3} title="زمان تحویل چگونه به مشتری داده شود؟">
+          {([["auto", "خودکار (پیشنهادی)", "سامانه به ترتیب ثبت سفارش، زمان تحویل را خودش تعیین می‌کند."], ["choose", "مشتری خودش انتخاب کند", "مشتری هنگام خرید یکی از بازه‌های خالی را برمی‌گزیند."]] as const).map(([v, t, h]) => (
+            <label key={v} className={cx("mb-2 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3", mode === v ? "border-brand bg-brand-soft/50" : "border-line")}>
+              <input type="radio" name="mode" className="mt-1 size-4" checked={mode === v} onChange={() => setMode(v)} />
+              <span><b className="text-sm">{t}</b><span className="block text-xs leading-6 text-muted">{h}</span></span>
+            </label>
+          ))}
+          {mode === "auto" && uniform && bands.length > 0 && !badBand && (
+            <div className="mt-1 rounded-xl bg-brand-soft p-3 text-xs leading-7 text-brand">
+              <b>نتیجه برای مشتری‌ها:</b>
+              {plan.map(({ b, from: a, to }, i) => <div key={i}>سفارش {num(a)} تا {num(to)}: ساعت {fa(b.start)} الی {fa(b.end)}</div>)}
+              <div className="opacity-80">بعد از پر شدن همه‌ی بازه‌های یک روز، سفارش بعدی به روز کاری بعد می‌رود.</div>
+            </div>
+          )}
+        </Step>
+
+        <Step n={uniform ? 5 : 4} title="هزینه ارسال با پیک چقدر باشد؟">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="هزینه ارسال (تومان)" hint="خالی = ارسال رایگان"><PriceInput value={fee} onChange={setFee} /></Field>
+            <Field label="ارسال رایگان برای خرید بالاتر از (تومان)" hint="خالی = همیشه هزینه ارسال گرفته می‌شود"><PriceInput value={freeOver} onChange={setFreeOver} /></Field>
+          </div>
+        </Step>
+
+        <button type="button" onClick={onAdvanced} className="w-full rounded-xl py-2 text-center text-xs text-muted underline">تنظیم پیشرفته (برنامه‌ی متفاوت برای هر روز، روزهای تعطیل)</button>
+      </div>
+    </Sheet>
   );
 }

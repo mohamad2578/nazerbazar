@@ -117,20 +117,9 @@ export default function DeliverySchedule() {
           )}
           {d.board[0].overdue.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-danger">گذشته‌ی ارسال‌نشده ({num(d.board[0].overdue.length)})</h3>{d.board[0].overdue.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
           {d.board[0].unscheduled.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-warn">بدون زمان ارسال — در اسرع وقت ({num(d.board[0].unscheduled.length)})</h3>{d.board[0].unscheduled.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
-          {d.board.slice(1).filter((day) => d.enabled || !!day.total || day.closed).map((day) => (
-            <Card key={day.date} className="space-y-2 p-3">
-              <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">{day.weekday} {jalaliLabel(day.date!)}</h3>
-                {day.closed ? <Badge tone="danger">تعطیل{day.closed_note && `: ${day.closed_note}`}</Badge> : <Badge>{num(day.total ?? 0)} سفارش</Badge>}</div>
-              {!day.slots?.length && <p className="text-xs text-muted">بازه‌ای برای این روز تعریف نشده.</p>}
-              {day.slots?.map((s) => (
-                <div key={s.start} className="rounded-xl border border-line p-2">
-                  <div className="mb-1 flex items-center justify-between text-xs"><b className="tabular">{s.start}{s.end && `–${s.end}`}{s.custom && " (زمان دستی)"}</b>
-                    <span className={s.capacity != null && s.orders.length > s.capacity ? "text-danger" : "text-muted"}>{num(s.orders.length)}{s.capacity != null && ` از ${num(s.capacity)}`}</span></div>
-                  <div className="space-y-1">{s.orders.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</div>
-                </div>
-              ))}
-            </Card>
-          ))}
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {d.board.slice(1).filter((day) => d.enabled || !!day.total || day.closed).map((day, idx) => <DayBlock key={day.date} day={day} today={idx === 0} onPick={setPicked} />)}
+          </div>
           <Button variant="ghost" onClick={() => setDays(days + 4)}>نمایش روزهای بیشتر</Button>
           {cfg && <SimpleSetup o={d} onClose={() => setCfg(false)} onAdvanced={() => { setCfg(false); setAdv(true); }} />}
           {adv && <ConfigSheet o={d} onClose={() => setAdv(false)} />}
@@ -138,6 +127,41 @@ export default function DeliverySchedule() {
       )}
       {picked && <PickedSheet id={picked.id} onClose={() => setPicked(null)} />}
     </div>
+  );
+}
+
+type DayT = NonNullable<Overview["board"][number]> & { date?: string };
+
+/** یک روز برنامه‌ی ارسال: سربرگ، بازه‌ها با نوار پر شدن ظرفیت، و سفارش‌های هر بازه */
+function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (o: Brief) => void }) {
+  const empty = !day.slots?.length;
+  return (
+    <Card className={cx("flex flex-col overflow-hidden", today && "border-brand/60", day.closed && "opacity-75")}>
+      <div className={cx("flex items-center justify-between gap-2 px-3 py-2.5", today ? "bg-brand text-brand-ink" : "bg-surface-2")}>
+        <div className="font-semibold">{day.weekday}{today && <span className="mr-1.5 text-xs font-normal opacity-90">(امروز)</span>}
+          <div className={cx("text-xs font-normal tabular", today ? "opacity-90" : "text-muted")}>{jalaliLabel(day.date!)}</div></div>
+        {day.closed ? <Badge tone="danger">تعطیل{day.closed_note && `: ${day.closed_note}`}</Badge>
+          : <span className={cx("rounded-full px-2.5 py-1 text-xs tabular", today ? "bg-white/20" : "bg-surface text-muted")}>{num(day.total ?? 0)} سفارش</span>}
+      </div>
+      <div className="flex-1 space-y-2 p-2.5">
+        {empty && <p className="py-3 text-center text-xs text-muted">{day.closed ? "ارسال ندارد" : "بازه‌ای برای این روز تعریف نشده"}</p>}
+        {day.slots?.map((s) => {
+          const used = s.orders.length;
+          const pct = s.capacity ? Math.min(100, Math.round((used / s.capacity) * 100)) : 0;
+          const over = s.capacity != null && used > s.capacity;
+          return (
+            <div key={s.start} className="rounded-xl border border-line p-2.5">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-semibold tabular">{s.end ? <>از {fa(s.start)} تا {fa(s.end)}</> : <>ساعت {fa(s.start)}</>}{s.custom && <span className="mr-1.5 text-[11px] font-normal text-muted">(زمان دستی)</span>}</span>
+                <span className={cx("text-xs tabular", over ? "font-semibold text-danger" : "text-muted")}>{num(used)}{s.capacity != null && ` از ${num(s.capacity)}`}</span>
+              </div>
+              {s.capacity != null && <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2"><div className={cx("h-full rounded-full", over ? "bg-danger" : pct >= 100 ? "bg-warn" : "bg-brand")} style={{ width: `${pct}%` }} /></div>}
+              {used > 0 && <div className="mt-2 space-y-1">{s.orders.map((o) => <OrderRow key={o.id} o={o} onPick={onPick} />)}</div>}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

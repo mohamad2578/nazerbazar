@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Bike, CheckCircle2, ChevronDown, LogOut, MapPin, Navigation, Package, Phone, Power, RefreshCw, Store, TrendingUp, XCircle } from "lucide-react";
+import { Banknote, Bike, CheckCircle2, ChevronDown, KeyRound, LogOut, MapPin, Navigation, Package, Phone, Power, RefreshCw, Store, TrendingUp, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BarsChart } from "../../components/charts";
+import { ChangePasswordSheet } from "../../components/ChangePassword";
 import { Badge, Button, Card, cx, Empty, ErrorBox, Field, Loading, Segmented, Sheet, Textarea, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -23,6 +24,7 @@ const TONE: Record<string, "warn" | "brand" | "ok" | "neutral"> = {
 /** اپلیکیشن پیک: سفارش‌هایی که مدیر فروشگاه به پیک سپرده را می‌بیند، از فروشگاه تحویل می‌گیرد و به مشتری می‌رساند. */
 export default function CourierApp() {
   const { user, logout } = useAuth();
+  const [pwdOpen, setPwdOpen] = useState(false);
   const nav = useNavigate();
   const qc = useQueryClient();
   const [tab, setTab] = useState<"active" | "done" | "stats">("active");
@@ -68,9 +70,11 @@ export default function CourierApp() {
           <div className="truncate font-bold">{me.data?.name}</div>
           <div className="truncate text-xs opacity-90">پیک «{me.data?.store}»</div>
         </div>
+        <button onClick={() => setPwdOpen(true)} className="grid size-9 place-items-center rounded-lg bg-white/15" aria-label="رمز عبور"><KeyRound className="size-4" /></button>
         <button onClick={refresh} className="grid size-9 place-items-center rounded-lg bg-white/15" aria-label="تازه‌سازی"><RefreshCw className="size-4" /></button>
         <button onClick={() => { logout(); nav("/login?next=/courier"); }} className="grid size-9 place-items-center rounded-lg bg-white/15" aria-label="خروج"><LogOut className="size-4" /></button>
       </header>
+      {pwdOpen && <ChangePasswordSheet onClose={() => setPwdOpen(false)} />}
 
       <div className="space-y-3 p-4">
         <button

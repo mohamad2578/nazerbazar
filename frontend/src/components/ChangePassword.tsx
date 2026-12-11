@@ -34,11 +34,11 @@ export function ChangePasswordSheet({ onClose }: { onClose: () => void }) {
 }
 
 /** تعیین رمز برای یک عضو توسط مدیر فروشگاه. */
-export function SetMemberPasswordSheet({ memberId, name, onClose }: { memberId: number; name: string; onClose: () => void }) {
+export function SetMemberPasswordSheet({ memberId, name, onClose, endpoint }: { memberId: number; name: string; onClose: () => void; endpoint?: string }) {
   const toast = useToast();
   const [password, setPassword] = useState("");
   const m = useMutation({
-    mutationFn: () => api.post(`/erp/staff/${memberId}/password/`, { password }),
+    mutationFn: () => api.post(endpoint ?? `/erp/staff/${memberId}/password/`, { password }),
     onSuccess: () => { toast(`رمز «${name}» تغییر کرد`); onClose(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });

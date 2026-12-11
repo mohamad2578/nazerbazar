@@ -264,7 +264,7 @@ def my_orders(request):
 def cancel_my_order(request, code):
     """لغو سفارش توسط مشتری (فقط تا پیش از آماده‌سازی)؛ موجودی برمی‌گردد و پول پرداخت‌شده به کیف پول بازمی‌گردد."""
     order = get_object_or_404(Order, code=code.upper(), customer=request.user)
-    order_services.change_order_status(order, request.user, Order.Status.CANCELED, "لغو توسط مشتری")
+    order_services.change_order_status(order, request.user, Order.Status.CANCELED, "لغو توسط مشتری", as_customer=True)
     order.refresh_from_db()
     return Response(OrderSerializer(order).data)
 

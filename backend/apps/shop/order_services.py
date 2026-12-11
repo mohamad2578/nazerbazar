@@ -349,12 +349,16 @@ STORE_TRANSITIONS = {
 
 
 @transaction.atomic
-def change_order_status(order: Order, actor: User, status: str, note: str = "") -> Order:
+def change_order_status(order: Order, actor: User, status: str, note: str = "", as_customer: bool = False) -> Order:
     note = str(note or "").strip()[:300]
     if status not in Order.Status.values:
         raise ValidationError({"status": "وضعیت نامعتبر است."})
     order = Order.objects.select_for_update().get(pk=order.pk)
-    is_customer = order.customer_id == actor.pk
+    from . import staff as _staff
+
+    # مدیر یا کارمند فروشگاه که خودش هم مشتری همین سفارش است (مثلا هنگام آزمایش)، در پنل به‌عنوان فروشنده عمل می‌کند؛
+    # فقط وقتی از «سفارش‌های من» لغو می‌کند (as_customer) مشتری حساب می‌شود
+    is_customer = order.customer_id == actor.pk and (as_customer or _staff.unit_of(actor, order.store) is None)
     if is_customer:
         # مشتری فقط تا پیش از آماده‌سازی می‌تواند سفارش خود را لغو کند
         if status != Order.Status.CANCELED or order.status not in (

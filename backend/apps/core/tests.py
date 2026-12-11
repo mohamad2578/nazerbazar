@@ -1637,6 +1637,20 @@ class CourierTests(Base):
         self.assertEqual(self.client_for(self.citizen).get("/api/couriers/").status_code, 403)
         self.assertEqual(len(self.mgr.get("/api/couriers/").data), 1)
 
+    def test_courier_password_and_manager_who_is_also_customer(self):
+        cid, cuser = self.make_courier()
+        self.assertEqual(self.client_for(self.citizen).post(f"/api/couriers/{cid}/password/", {"password": "Zxcvbnm123"}, format="json").status_code, 403)
+        self.assertEqual(self.mgr.post(f"/api/couriers/{cid}/password/", {"password": "short"}, format="json").status_code, 400)
+        self.assertEqual(self.mgr.post(f"/api/couriers/{cid}/password/", {"password": "Zxcvbnm123"}, format="json").status_code, 200)
+        login = APIClient().post("/api/auth/login/", {"mobile": cuser.mobile, "password": "Zxcvbnm123"}, format="json")
+        self.assertEqual(login.status_code, 200)
+        # مدیر فروشگاه که خودش مشتری سفارش است، در پنل می‌تواند آن را تایید کند (قبلا «امکان لغو ندارید» می‌داد)
+        oid = self.client_for(self.owner).post(f"/api/public/stores/{self.store.pk}/order/", {
+            "items": [{"product": self.p.pk, "quantity": 1}], "delivery": "pickup", "payment_method": "cash"}, format="json").data["id"]
+        from apps.shop.orders import Order
+        r = self.mgr.post(f"/api/orders/{oid}/transition/", {"status": "confirmed"}, format="json")
+        self.assertEqual(r.status_code, 200, getattr(r, "data", None))
+
     def test_assign_list_and_full_delivery_flow(self):
         cid, cuser = self.make_courier()
         o1, o2 = self.order(), self.order()

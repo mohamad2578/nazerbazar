@@ -122,6 +122,21 @@ class CourierViewSet(ScopedModelViewSet):
         courier_services.deactivate_courier(self.get_object())
         return Response(status=204)
 
+    @action(detail=True, methods=["post"])
+    def password(self, request, pk=None):
+        """تعیین رمز ورود برای پیک (فقط مدیر فروشگاه)؛ پیک با شماره‌ی موبایل و همین رمز هم می‌تواند وارد شود (کد پیامکی هم فعال می‌ماند)."""
+        from . import staff
+
+        c = self.get_object()
+        if staff.unit_of(request.user, c.store) != staff.MANAGER:
+            raise PermissionDenied("تعیین رمز برای پیک فقط با مدیر فروشگاه است.")
+        pw = str(request.data.get("password") or "").strip()
+        if len(pw) < 8:
+            raise ValidationError({"password": "رمز عبور باید حداقل ۸ کاراکتر باشد."})
+        c.user.set_password(pw)
+        c.user.save(update_fields=["password"])
+        return Response({"ok": True})
+
     @action(detail=True)
     def ledger(self, request, pk=None):
         """حساب پیک: وجه نقد دردست، کارمزد پرداخت‌نشده، تسویه‌ها و تحویل‌های اخیر."""

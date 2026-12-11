@@ -5,6 +5,7 @@ import { Badge, Button, Card, cx, Empty, Field, Input, Loading, PageHeader, Pric
 import { api, fieldErrors, type Page } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { inUnits } from "../../lib/units";
+import { SetMemberPasswordSheet } from "../../components/ChangePassword";
 import { toIntRial } from "../../lib/erp";
 import { ago, dateTime, num, telLink, toman, toToman } from "../../lib/format";
 import { ORDER_TONE, type OrderT } from "../../lib/orders";
@@ -193,6 +194,7 @@ function AccountSheet({ courier, canManage, canSettle, onClose, onChanged }: { c
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["courier-ledger", courier.id], queryFn: () => api.get<Ledger>(`/couriers/${courier.id}/ledger/`) });
+  const [pwd, setPwd] = useState(false);
   const [fee, setFee] = useState(String(toToman(courier.fee_per_delivery) ?? 0));
   const [kind, setKind] = useState("fee");
   const [amount, setAmount] = useState("");
@@ -212,6 +214,7 @@ function AccountSheet({ courier, canManage, canSettle, onClose, onChanged }: { c
   const max = l ? (kind === "cash" ? l.cash_on_hand : l.fee_due) : 0;
   return (
     <Sheet open onClose={onClose} title={`حساب ${courier.name || courier.mobile}`} wide>
+      {pwd && <SetMemberPasswordSheet memberId={courier.id} name={courier.name || courier.mobile} endpoint={`/couriers/${courier.id}/password/`} onClose={() => setPwd(false)} />}
       {q.isLoading || !l ? <Loading /> : (<>
         <div className="grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-4">
           <div className="rounded-xl bg-surface-2 p-2.5"><div className="text-xs text-muted">تحویل‌ها</div><b className="text-lg tabular">{num(l.deliveries)}</b></div>
@@ -221,6 +224,8 @@ function AccountSheet({ courier, canManage, canSettle, onClose, onChanged }: { c
         </div>
 
         {canManage && <>
+        <h3 className="mb-2 mt-5 text-sm font-semibold">رمز ورود پیک</h3>
+        <div className="flex items-center gap-2"><Button variant="secondary" onClick={() => setPwd(true)}>تعیین رمز</Button><span className="text-xs text-muted">پیک با موبایل و این رمز هم وارد می‌شود؛ ورود با کد پیامکی هم فعال می‌ماند.</span></div>
         <h3 className="mb-2 mt-5 text-sm font-semibold">کارمزد هر تحویل</h3>
         <div className="flex gap-2"><div className="flex-1"><PriceInput value={fee} onChange={setFee} /></div><Button loading={saveFee.isPending} onClick={() => saveFee.mutate()}>ذخیره</Button></div>
         <p className="mt-1 text-xs text-muted">برای تحویل‌های بعدی اعمال می‌شود؛ تحویل‌های قبلی با کارمزد همان زمان می‌مانند.</p>

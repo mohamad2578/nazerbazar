@@ -162,6 +162,28 @@ class StaffUnitTests(Base):
         self.assertEqual(self.c(self.u["purchasing"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 403)
         self.assertEqual(self.c(self.u["accounting"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 201)
 
+    def test_purchasing_sets_expiry_on_lines_and_stock(self):
+        today = timezone.localdate()
+        self._buy()
+        self.rice.refresh_from_db()
+        pur, wh = self.c(self.u["purchasing"]), self.c(self.u["warehouse"])
+        m = pur.get("/api/erp/expiry/manage/")
+        self.assertEqual(m.status_code, 200, m.data)
+        self.assertTrue(m.data["lines"])
+        self.assertEqual(wh.get("/api/erp/expiry/manage/").status_code, 403)          # انبار اجازه‌ی ثبت ندارد
+        lid = m.data["lines"][0]["id"]
+        self.assertEqual(wh.patch(f"/api/erp/expiry/lines/{lid}/", {"expiry_date": today.isoformat()}, format="json").status_code, 403)
+        r = pur.patch(f"/api/erp/expiry/lines/{lid}/", {"expiry_date": (today + timedelta(days=5)).isoformat(), "batch_no": "Z9"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        ex = wh.get("/api/erp/expiry/?days=30").data
+        self.assertEqual(ex["soon"][0]["batch_no"], "Z9")
+        # موجودی بدون فاکتور
+        r = pur.post("/api/erp/expiry/lots/", {"product": self.rice.pk, "qty": 3, "expiry_date": (today - timedelta(days=1)).isoformat()}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(wh.post("/api/erp/expiry/lots/", {"product": self.rice.pk, "qty": 3, "expiry_date": today.isoformat()}, format="json").status_code, 403)
+        self.assertEqual(len(wh.get("/api/erp/expiry/?days=30").data["expired"]), 1)
+        self.assertEqual(pur.delete(f"/api/erp/expiry/lots/{r.data['id']}/").status_code, 204)
+
     def _buy(self, qty=20, cost=650_000):
         body = {"supplier": self._supplier(), "date": timezone.localdate().isoformat(), "number": "T1",
                 "items": [{"product": self.rice.pk, "qty": qty, "unit_cost": cost}]}

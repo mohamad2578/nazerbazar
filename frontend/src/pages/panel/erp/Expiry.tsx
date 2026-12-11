@@ -1,14 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
-import { CalendarClock } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Badge, Card, Empty, ErrorBox, Loading, PageHeader, Segmented, Stat } from "../../../components/ui";
-import { api } from "../../../lib/api";
+import DateInput from "../../../components/JalaliDate";
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, Segmented, Select, Sheet, Stat, useToast } from "../../../components/ui";
+import { api, fieldErrors } from "../../../lib/api";
+import { useAuth } from "../../../lib/auth";
 import { date, num, toman } from "../../../lib/format";
+import { inUnits } from "../../../lib/units";
 
 type Lot = { product: number; name: string; qty: number; bought: number; expiry_date: string; batch_no: string; brand: string; company: string; purchased_on: string; shelf: string; days_left: number; unit_cost: number | null };
 
 /** مانده‌ی خریدهای منقضی‌شده یا نزدیک به انقضا (برآورد به روش «اول کوتاه‌ترین انقضا خارج می‌شود»). */
 export default function Expiry() {
+  const { user } = useAuth();
+  const canWrite = inUnits(user, ["purchasing"]);
+  const [manage, setManage] = useState(false);
   const [days, setDays] = useState("60");
   const q = useQuery({ queryKey: ["expiry", days], queryFn: () => api.get<{ expired: Lot[]; soon: Lot[] }>("/erp/expiry/", { days }) });
   const d = q.data;
@@ -16,7 +22,8 @@ export default function Expiry() {
   const hasCost = !!d?.expired.some((l) => l.unit_cost != null);
   return (
     <div className="space-y-4">
-      <PageHeader title="تاریخ انقضا" subtitle="تاریخ انقضا را واحد خرید هنگام ثبت فاکتور خرید وارد می‌کند. مانده‌ی هر خرید برآورد می‌شود؛ پیش از انقضا تخفیف بدهید یا ضایعات را در انبار ثبت کنید." />
+      <PageHeader title="تاریخ انقضا" subtitle="تاریخ انقضا را واحد خرید هنگام ثبت فاکتور خرید یا از دکمه‌ی «ثبت تاریخ انقضا» وارد می‌کند. مانده‌ی هر خرید برآورد می‌شود؛ پیش از انقضا تخفیف بدهید یا ضایعات را در انبار ثبت کنید." actions={canWrite ? <Button onClick={() => setManage(true)}><Pencil className="size-4" /> ثبت تاریخ انقضا</Button> : undefined} />
+      {manage && <ManageSheet onClose={() => setManage(false)} />}
       <Segmented value={days} onChange={setDays} options={[{ value: "30", label: "۳۰ روز" }, { value: "60", label: "۶۰ روز" }, { value: "120", label: "۱۲۰ روز" }]} />
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : d && (
         <>
@@ -45,6 +52,83 @@ export default function Expiry() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+
+type Manage = {
+  products: { id: number; name: string; stock: number }[];
+  lines: { id: number; product_name: string; qty: number; invoice_date: string; invoice_number: string; batch_no: string }[];
+  lots: { id: number; product_name: string; qty: number; expiry_date: string; batch_no: string }[];
+};
+
+/** ثبت تاریخ انقضا: برای ردیف‌های خرید بدون تاریخ، و برای موجودیِ بدون فاکتور (موجودی اولیه). */
+function ManageSheet({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient(); const toast = useToast();
+  const [tab, setTab] = useState("lines");
+  const q = useQuery({ queryKey: ["expiry-manage"], queryFn: () => api.get<Manage>("/erp/expiry/manage/") });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["expiry-manage"] }); qc.invalidateQueries({ queryKey: ["expiry"] }); qc.invalidateQueries({ queryKey: ["workbench"] }); };
+  return (
+    <Sheet open onClose={onClose} title="ثبت تاریخ انقضا" wide>
+      <Segmented value={tab} onChange={setTab} options={[{ value: "lines", label: "خریدهای بدون تاریخ" }, { value: "lots", label: "موجودی بدون فاکتور" }]} />
+      {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : q.data && (tab === "lines" ? (
+        <div className="mt-3 space-y-2">
+          <p className="text-xs text-muted">ردیف‌هایی از فاکتورهای خرید که کالایشان هنوز موجودی دارد ولی تاریخ انقضا ندارند. تاریخ را بزن و «ذخیره».</p>
+          {!q.data.lines.length && <p className="rounded-xl bg-surface-2 p-3 text-sm">همه‌ی خریدهای دارای موجودی تاریخ دارند.</p>}
+          {q.data.lines.map((l) => <LineRow key={l.id} l={l} onSaved={() => { toast("ذخیره شد"); refresh(); }} />)}
+        </div>
+      ) : <LotsTab data={q.data} onChanged={refresh} />)}
+    </Sheet>
+  );
+}
+
+function LineRow({ l, onSaved }: { l: Manage["lines"][number]; onSaved: () => void }) {
+  const toast = useToast();
+  const [exp, setExp] = useState(""); const [batch, setBatch] = useState(l.batch_no);
+  const m = useMutation({ mutationFn: () => api.patch(`/erp/expiry/lines/${l.id}/`, { expiry_date: exp, batch_no: batch }), onSuccess: onSaved, onError: (e: Error) => toast(e.message, "danger") });
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <div className="flex items-center justify-between text-sm"><b>{l.product_name}</b><span className="text-xs text-muted">{num(l.qty)} عدد · خرید {date(l.invoice_date)}{l.invoice_number && ` · فاکتور ${l.invoice_number}`}</span></div>
+      <div className="mt-2 grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
+        <Field label="تاریخ انقضا"><DateInput value={exp} onChange={setExp} clearable={false} /></Field>
+        <Field label="شماره بچ (اختیاری)"><Input value={batch} onChange={(e) => setBatch(e.target.value)} dir="ltr" /></Field>
+        <Button loading={m.isPending} disabled={!exp} onClick={() => m.mutate()}>ذخیره</Button>
+      </div>
+    </div>
+  );
+}
+
+function LotsTab({ data, onChanged }: { data: Manage; onChanged: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ product: "", qty: "", expiry_date: "", batch_no: "" });
+  const add = useMutation({
+    mutationFn: () => api.post("/erp/expiry/lots/", { ...f, product: Number(f.product), qty: Number(f.qty) }),
+    onSuccess: () => { toast("ثبت شد"); setF({ product: "", qty: "", expiry_date: "", batch_no: "" }); onChanged(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+  const del = useMutation({ mutationFn: (id: number) => api.del(`/erp/expiry/lots/${id}/`), onSuccess: onChanged });
+  const err = fieldErrors(add.error);
+  const stock = data.products.find((p) => String(p.id) === f.product)?.stock;
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="text-xs text-muted">برای کالایی که موجودی دارد اما فاکتور خرید ندارد (مثلا موجودی اولیه). این کار موجودی و حساب مالی را تغییر نمی‌دهد و فقط تاریخ انقضا را به بخشی از موجودی نسبت می‌دهد.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="کالا" error={err.product}><Select value={f.product} onChange={(e) => setF({ ...f, product: e.target.value })}>
+          <option value="">انتخاب کنید…</option>{data.products.map((p) => <option key={p.id} value={p.id}>{p.name} (موجودی {num(p.stock)})</option>)}</Select></Field>
+        <Field label={`تعداد دارای این تاریخ${stock != null ? ` (حداکثر ${num(stock)})` : ""}`} error={err.qty}><Input type="number" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} dir="ltr" /></Field>
+        <Field label="تاریخ انقضا" error={err.expiry_date}><DateInput value={f.expiry_date} onChange={(v) => setF({ ...f, expiry_date: v })} clearable={false} /></Field>
+        <Field label="شماره بچ (اختیاری)"><Input value={f.batch_no} onChange={(e) => setF({ ...f, batch_no: e.target.value })} dir="ltr" /></Field>
+      </div>
+      <Button loading={add.isPending} disabled={!f.product || !f.qty || !f.expiry_date} onClick={() => add.mutate()}>ثبت تاریخ انقضا</Button>
+      {data.lots.length > 0 && <div className="divide-y divide-line rounded-xl border border-line text-sm">
+        {data.lots.map((l) => (
+          <div key={l.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <span><b>{l.product_name}</b> · {num(l.qty)} عدد · انقضا {date(l.expiry_date)}{l.batch_no && ` · بچ ${l.batch_no}`}</span>
+            <button onClick={() => confirm("این ثبت حذف شود؟") && del.mutate(l.id)} aria-label="حذف"><Trash2 className="size-4 text-danger" /></button>
+          </div>
+        ))}
+      </div>}
     </div>
   );
 }

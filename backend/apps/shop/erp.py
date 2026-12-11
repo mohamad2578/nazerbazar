@@ -271,6 +271,25 @@ class StoreStaff(TimeStamped):
         ]
 
 
+class StockLot(TimeStamped):
+    """تاریخ انقضای موجودیِ بدون فاکتور خرید (موجودی اولیه یا قبل از شروع کار با سامانه). فقط توصیف موجودی است و
+    در دفتر انبار حرکتی نمی‌سازد؛ در گزارش انقضا کنار مانده‌ی فاکتورهای خرید حساب می‌شود."""
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="stock_lots")
+    product = models.ForeignKey("shop.ShopProduct", on_delete=models.CASCADE, related_name="stock_lots")
+    qty = models.PositiveIntegerField("تعداد")
+    expiry_date = models.DateField("تاریخ انقضا")
+    batch_no = models.CharField("شماره بچ", max_length=40, blank=True)
+    production_date = models.DateField("تاریخ تولید", null=True, blank=True)
+    note = models.CharField(max_length=120, blank=True)
+    created_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["expiry_date", "id"]
+        verbose_name = "تاریخ انقضای موجودی"
+        verbose_name_plural = "تاریخ انقضای موجودی‌ها"
+
+
 class DeliveryWindow(TimeStamped):
     """بازه‌ی ارسال هفتگی (مثلا شنبه ۹ تا ۱۱ با ظرفیت ۱۰ سفارش)؛ سرپرست فروش تعریف می‌کند و مشتری هنگام خرید یکی را برمی‌گزیند."""
 

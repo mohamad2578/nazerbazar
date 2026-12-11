@@ -28,6 +28,7 @@ PERMS: dict[str, set[str]] = {
     # خرید
     "purchase.read": {U.PURCHASING, U.ACCOUNTING},
     "purchase.write": {U.PURCHASING},
+    "expiry.write": {U.PURCHASING},                       # ثبت یا اصلاح تاریخ انقضا و بچ
     "supplier.write": {U.PURCHASING},
     "supplier.pay": {U.ACCOUNTING},
     # سفارش و فروش

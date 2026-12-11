@@ -27,7 +27,7 @@ from apps.market import price_api
 from apps.observatory import api as observatory
 from apps.orgs import api as orgs
 from apps.shop import api as shop
-from apps.shop import courier_api, delivery_api, erp_api, erp_insights_api as insights, order_api as orders, staff_api
+from apps.shop import courier_api, delivery_api, erp_api, expiry_api, erp_insights_api as insights, order_api as orders, staff_api
 
 router = DefaultRouter()
 router.register("slides", cms.SlideViewSet, basename="slide")
@@ -109,6 +109,10 @@ api = [
     path("erp/staff/<int:pk>/password/", staff_api.staff_password),
     path("erp/workbench/", staff_api.workbench),
     path("erp/expiry/", staff_api.expiry_view),
+    path("erp/expiry/manage/", expiry_api.expiry_manage),
+    path("erp/expiry/lines/<int:pk>/", expiry_api.expiry_set_line),
+    path("erp/expiry/lots/", expiry_api.expiry_lot_add),
+    path("erp/expiry/lots/<int:pk>/", expiry_api.expiry_lot_delete),
     path("erp/finance-review/", staff_api.finance_review_list),
     path("erp/settings/", erp_api.settings_view),
     path("erp/dashboard/", erp_api.dashboard_view),

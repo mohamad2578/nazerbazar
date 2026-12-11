@@ -35,7 +35,8 @@ def schedule_overview(request):
     """تنظیمات بازه‌ها + برنامه‌ی ارسال چند روز آینده (هر بازه با سفارش‌هایش) برای فروش و انبار."""
     store = staff.require(request, "delivery.read")
     days = max(1, min(14, int(request.query_params.get("days") or 3)))
-    return Response({"config": _config(store), "board": delivery.board(store, days),
+    money = staff.unit_of(request.user, store) in (staff.MANAGER, "sales", "accounting")
+    return Response({"config": _config(store), "board": delivery.board(store, days, show_money=money),
                      "can_manage": _can_manage(request.user, store), "enabled": delivery.enabled(store)})
 
 

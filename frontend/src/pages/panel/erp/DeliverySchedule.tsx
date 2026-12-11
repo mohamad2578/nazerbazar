@@ -5,12 +5,12 @@ import { Badge, Button, Card, cx, ErrorBox, Field, Input, Loading, PageHeader, P
 import DateInput, { jalaliLabel } from "../../../components/JalaliDate";
 import { api } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
-import { num, toman, toToman } from "../../../lib/format";
+import { num, telLink, toman, toToman } from "../../../lib/format";
 import { toIntRial } from "../../../lib/erp";
 import { ORDER_TONE, slotText, type OrderT } from "../../../lib/orders";
 
 type Win = { weekday: number; start: string; end: string; capacity: number; is_active: boolean };
-type Brief = { id: number; code: string; customer_name: string; status: string; status_display: string; address: string; delivery_date: string | null; delivery_start: string | null; delivery_end: string | null; schedule_note: string };
+type Brief = { id: number; code: string; customer_name: string; customer_phone: string; items: number | null; total: number | null; payment: string; paid: boolean | null; note: string; status: string; status_display: string; address: string; delivery_date: string | null; delivery_start: string | null; delivery_end: string | null; schedule_note: string };
 type Overview = {
   enabled: boolean; can_manage: boolean;
   config: { lead_minutes: number; days_ahead: number; open_time: string; close_time: string; slot_mode: "choose" | "auto"; delivery_fee: number; free_delivery_over: number | null; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
@@ -85,12 +85,39 @@ export function ScheduleBox({ order }: { order: OrderT }) {
   );
 }
 
+/** یک سفارش در برنامه‌ی ارسال: خریدار، تلفن، نشانی، اقلام، مبلغ و وضعیت پرداخت */
 function OrderRow({ o, onPick }: { o: Brief; onPick: (o: Brief) => void }) {
   return (
-    <button onClick={() => onPick(o)} className="flex w-full items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2 text-right text-sm">
-      <span className="min-w-0 truncate"><b dir="ltr">{o.code}</b> · {o.customer_name} <span className="text-xs text-muted">{o.address}</span></span>
-      <Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge>
-    </button>
+    <div role="button" tabIndex={0} onClick={() => onPick(o)} onKeyDown={(e) => e.key === "Enter" && onPick(o)}
+      className="w-full cursor-pointer rounded-lg bg-surface-2 p-2.5 text-right text-sm hover:bg-surface-2/70">
+      <div className="flex items-center justify-between gap-2">
+        <b dir="ltr" className="text-xs">{o.code}</b>
+        <Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+        <span className="font-medium">{o.customer_name || "—"}</span>
+        {o.customer_phone && <a href={telLink(o.customer_phone)} onClick={(e) => e.stopPropagation()} dir="ltr" className="text-xs tabular text-brand">{o.customer_phone}</a>}
+      </div>
+      {o.address && <div className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted">{o.address}</div>}
+      <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+        {o.items ? <span className="rounded-md bg-surface px-1.5 py-0.5 tabular">{num(o.items)} قلم کالا</span> : null}
+        {o.total != null && <span className="rounded-md bg-surface px-1.5 py-0.5 font-semibold tabular">{toman(o.total, false)} تومان</span>}
+        {o.payment && <span className={cx("rounded-md px-1.5 py-0.5", o.paid ? "bg-ok/10 text-ok" : "bg-warn/15 text-warn")}>{o.payment}{o.paid ? " · پرداخت‌شده" : " · پرداخت‌نشده"}</span>}
+        {o.note && <span className="rounded-md bg-surface px-1.5 py-0.5 text-muted" title={o.note}>توضیح مشتری دارد</span>}
+      </div>
+    </div>
+  );
+}
+
+/** فهرست سفارش‌های یک بازه؛ اگر زیاد باشد فقط چند تای اول و دکمه‌ی «نمایش همه» */
+function OrderList({ orders, onPick, limit = 3 }: { orders: Brief[]; onPick: (o: Brief) => void; limit?: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? orders : orders.slice(0, limit);
+  return (
+    <div className="space-y-1.5">
+      {shown.map((o) => <OrderRow key={o.id} o={o} onPick={onPick} />)}
+      {orders.length > limit && <button type="button" onClick={() => setAll(!all)} className="w-full rounded-lg py-1.5 text-center text-xs text-brand">{all ? "نمایش کمتر" : `نمایش همه‌ی ${num(orders.length)} سفارش`}</button>}
+    </div>
   );
 }
 
@@ -115,8 +142,8 @@ export default function DeliverySchedule() {
               {d.can_manage ? <Button onClick={() => setCfg(true)}>شروع تنظیم زمان تحویل</Button> : <p className="text-xs text-muted">این تنظیم را مدیر فروشگاه یا سرپرست فروش انجام می‌دهد.</p>}
             </Card>
           )}
-          {d.board[0].overdue.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-danger">گذشته‌ی ارسال‌نشده ({num(d.board[0].overdue.length)})</h3>{d.board[0].overdue.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
-          {d.board[0].unscheduled.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-warn">بدون زمان ارسال — در اسرع وقت ({num(d.board[0].unscheduled.length)})</h3>{d.board[0].unscheduled.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
+          {d.board[0].overdue.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-danger">گذشته‌ی ارسال‌نشده ({num(d.board[0].overdue.length)})</h3><OrderList orders={d.board[0].overdue} onPick={setPicked} limit={5} /></Card>}
+          {d.board[0].unscheduled.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-warn">بدون زمان ارسال — در اسرع وقت ({num(d.board[0].unscheduled.length)})</h3><OrderList orders={d.board[0].unscheduled} onPick={setPicked} limit={5} /></Card>}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {d.board.slice(1).filter((day) => d.enabled || !!day.total || day.closed).map((day, idx) => <DayBlock key={day.date} day={day} today={idx === 0} onPick={setPicked} />)}
           </div>
@@ -156,7 +183,7 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
                 <span className={cx("text-xs tabular", over ? "font-semibold text-danger" : "text-muted")}>{num(used)}{s.capacity != null && ` از ${num(s.capacity)}`}</span>
               </div>
               {s.capacity != null && <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2"><div className={cx("h-full rounded-full", over ? "bg-danger" : pct >= 100 ? "bg-warn" : "bg-brand")} style={{ width: `${pct}%` }} /></div>}
-              {used > 0 && <div className="mt-2 space-y-1">{s.orders.map((o) => <OrderRow key={o.id} o={o} onPick={onPick} />)}</div>}
+              {used > 0 && <div className="mt-2"><OrderList orders={s.orders} onPick={onPick} /></div>}
             </div>
           );
         })}
@@ -167,7 +194,35 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
 
 function PickedSheet({ id, onClose }: { id: number; onClose: () => void }) {
   const q = useQuery({ queryKey: ["order", id], queryFn: () => api.get<OrderT>(`/orders/${id}/`) });
-  return <Sheet open onClose={onClose} title="زمان ارسال سفارش">{q.data ? <><p className="mb-2 text-sm"><b dir="ltr">{q.data.code}</b> · {q.data.customer_name}</p><p className="mb-2 text-xs text-muted">{q.data.address}</p><ScheduleBox order={q.data} /></> : <Loading />}</Sheet>;
+  const o = q.data;
+  return (
+    <Sheet open onClose={onClose} title="جزئیات سفارش و زمان ارسال">
+      {!o ? <Loading /> : (
+        <div className="space-y-3">
+          <div className="rounded-xl bg-surface-2 p-3 text-sm leading-7">
+            <div className="flex items-center justify-between"><b dir="ltr">{o.code}</b><Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge></div>
+            <div className="font-medium">{o.customer_name}</div>
+            {o.customer_phone && <a href={telLink(o.customer_phone)} dir="ltr" className="block text-right text-brand tabular">{o.customer_phone}</a>}
+            {o.address && <div className="text-xs text-muted">{o.address}</div>}
+            {o.note && <div className="mt-1 rounded-lg bg-surface p-2 text-xs">توضیح مشتری: {o.note}</div>}
+          </div>
+          <div>
+            <div className="mb-1 text-xs font-semibold text-muted">اقلام سفارش</div>
+            <div className="divide-y divide-line rounded-xl border border-line text-sm">
+              {o.items.map((it, i) => (
+                <div key={i} className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="min-w-0">{it.name}{it.bundle_name && <span className="text-xs text-muted"> · {it.bundle_name}</span>}</span>
+                  <span className="shrink-0 tabular text-xs text-muted">{num(it.quantity)} {it.unit_display}</span>
+                </div>
+              ))}
+            </div>
+            {o.total != null && <div className="mt-2 flex items-center justify-between text-sm"><span className="text-muted">{o.payment_method_display} · {o.payment_status_display}</span><b className="tabular">{toman(o.total)}</b></div>}
+          </div>
+          <ScheduleBox order={o} />
+        </div>
+      )}
+    </Sheet>
+  );
 }
 
 function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {

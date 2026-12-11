@@ -11,6 +11,7 @@
 from datetime import date as date_cls, datetime, time as time_cls, timedelta
 
 from django.core.exceptions import ValidationError
+from django.db.models import Count
 from django.utils import timezone
 
 from .erp import DeliveryClosure, DeliveryWindow
@@ -153,7 +154,7 @@ def slot_label(o: Order) -> str:
     return when
 
 
-def board(store, days: int = 3) -> list[dict]:
+def board(store, days: int = 3, show_money: bool = True) -> list[dict]:
     """برنامه‌ی ارسال روزانه برای سرپرست فروش و انبار: بازه‌ها با سفارش‌های هر بازه، و سفارش‌های بی‌زمان."""
     today = timezone.localdate()
     O = Order.Status
@@ -164,7 +165,7 @@ def board(store, days: int = 3) -> list[dict]:
     out = []
     for i in range(days):
         d = today + timedelta(days=i)
-        day_orders = open_orders.filter(delivery_date=d).order_by("delivery_start", "created_at")
+        day_orders = open_orders.filter(delivery_date=d).annotate(item_count=Count("items")).order_by("delivery_start", "created_at")
         by_start: dict[time_cls | None, list[Order]] = {}
         for o in day_orders:
             by_start.setdefault(o.delivery_start, []).append(o)
@@ -175,18 +176,21 @@ def board(store, days: int = 3) -> list[dict]:
             end = w.end if w else (by_start[st][0].delivery_end if by_start.get(st) else None)
             rows.append({"start": st.strftime("%H:%M"), "end": end.strftime("%H:%M") if end else "",
                          "capacity": w.capacity if w else None, "custom": w is None,
-                         "orders": [_brief(o) for o in by_start.get(st, [])]})
+                         "orders": [_brief(o, show_money) for o in by_start.get(st, [])]})
         out.append({"date": d.isoformat(), "weekday": WEEKDAY_FA[d.weekday()], "closed": d in closed, "closed_note": closed.get(d, ""),
                     "slots": rows, "total": day_orders.count()})
     # سفارش‌های باز بدون زمان (در اسرع وقت) یا با تاریخ گذشته
-    late = open_orders.filter(delivery_date__lt=today).order_by("delivery_date", "delivery_start")
-    free = open_orders.filter(delivery_date__isnull=True).order_by("created_at")
-    return [{"unscheduled": [_brief(o) for o in free], "overdue": [_brief(o) for o in late]}, *out]
+    late = open_orders.filter(delivery_date__lt=today).annotate(item_count=Count("items")).order_by("delivery_date", "delivery_start")
+    free = open_orders.filter(delivery_date__isnull=True).annotate(item_count=Count("items")).order_by("created_at")
+    return [{"unscheduled": [_brief(o, show_money) for o in free], "overdue": [_brief(o, show_money) for o in late]}, *out]
 
 
-def _brief(o: Order) -> dict:
-    return {"id": o.pk, "code": o.code, "customer_name": o.customer_name, "status": o.status, "status_display": o.get_status_display(),
-            "address": o.address[:80], "delivery_date": o.delivery_date.isoformat() if o.delivery_date else None,
+def _brief(o: Order, show_money: bool = True) -> dict:
+    return {"id": o.pk, "code": o.code, "customer_name": o.customer_name, "customer_phone": o.customer_phone,
+            "status": o.status, "status_display": o.get_status_display(), "items": getattr(o, "item_count", None),
+            "total": o.total if show_money else None, "payment": o.get_payment_method_display() if show_money else "",
+            "paid": o.payment_status == "paid" if show_money else None, "note": (o.note or "")[:120],
+            "address": o.address[:200], "delivery_date": o.delivery_date.isoformat() if o.delivery_date else None,
             "delivery_start": o.delivery_start.strftime("%H:%M") if o.delivery_start else None,
             "delivery_end": o.delivery_end.strftime("%H:%M") if o.delivery_end else None, "schedule_note": o.schedule_note}
 

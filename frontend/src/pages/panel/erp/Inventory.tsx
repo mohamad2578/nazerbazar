@@ -75,38 +75,85 @@ export default function Inventory() {
       {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : !rows.length ? (
         <Card><Empty title="کالایی پیدا نشد" icon={<Package className="size-7" />}>{status || q ? "فیلتر یا جستجو را تغییر دهید." : "با «کالای جدید» کالا تعریف کنید و با «ثبت خرید» موجودی بدهید."}</Empty></Card>
       ) : (
-        <div className="space-y-2">
-          {rows.map((r) => (
-            <Card key={r.id} className="cursor-pointer p-3 hover:border-brand/40" onClick={() => setSel(r)}>
-              <div className="flex items-center gap-3">
-                {r.image ? <img src={r.image} alt="" className="size-14 shrink-0 rounded-xl bg-surface-2 object-contain" />
-                  : <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted"><Package className="size-6" /></span>}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate font-medium">{r.name}</span>
-                    <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
-                    {r.is_active ? <Badge tone="ok">منتشر در سایت</Badge> : <Badge>فقط انبار · منتشر نشده</Badge>}
+        <>
+          {/* رایانه: جدول مرتب با ستون‌های هم‌تراز */}
+          <Card className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead className="bg-surface-2 text-xs text-muted">
+                <tr className="text-right">
+                  <th className="px-3 py-2.5 font-medium">کالا</th>
+                  <th className="px-3 py-2.5 font-medium">موجودی</th>
+                  {seeCost && <th className="px-3 py-2.5 font-medium">قیمت خرید</th>}
+                  <th className="px-3 py-2.5 font-medium">قیمت مصرف‌کننده</th>
+                  <th className="px-3 py-2.5 font-medium">قیمت فروش</th>
+                  <th className="px-3 py-2.5 font-medium">فروش ۳۰ روز</th>
+                  {seeCost && <th className="px-3 py-2.5 font-medium">سود</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {rows.map((r) => (
+                  <tr key={r.id} onClick={() => setSel(r)} className="cursor-pointer hover:bg-surface-2/60">
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-3">
+                        {r.image ? <img src={r.image} alt="" className="size-11 shrink-0 rounded-lg bg-surface-2 object-contain" />
+                          : <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted"><Package className="size-5" /></span>}
+                        <div className="min-w-0">
+                          <div className="font-medium">{r.name}{!r.is_active && <span className="mr-2 rounded-md bg-surface-2 px-1.5 py-0.5 text-[10px] font-normal text-muted">فقط انبار</span>}</div>
+                          <div className="truncate text-xs text-muted">{[r.brand, r.sku && `کد ${r.sku}`, r.shelf && `قفسه ${r.shelf}`].filter(Boolean).join(" · ") || "—"}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5"><StockCell r={r} /></td>
+                    {seeCost && <td className="px-3 py-2.5 tabular">{r.cost_price != null ? toman(r.cost_price, false) : "—"}</td>}
+                    <td className="px-3 py-2.5 tabular text-muted">{r.old_price ? toman(r.old_price, false) : "—"}</td>
+                    <td className="px-3 py-2.5 font-semibold tabular">{r.price ? toman(r.price, false) : <span className="font-normal text-danger">بدون قیمت</span>}</td>
+                    <td className="px-3 py-2.5 tabular">{num(r.sold_30d)}</td>
+                    {seeCost && <td className={`px-3 py-2.5 tabular ${r.margin != null && r.margin < 0 ? "text-danger" : "text-ok"}`}>{r.margin != null ? `${num(r.margin, 1)}٪` : "—"}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+
+          {/* موبایل: کارت فشرده */}
+          <div className="space-y-2 md:hidden">
+            {rows.map((r) => (
+              <Card key={r.id} className="cursor-pointer p-3" onClick={() => setSel(r)}>
+                <div className="flex items-start gap-3">
+                  {r.image ? <img src={r.image} alt="" className="size-12 shrink-0 rounded-xl bg-surface-2 object-contain" />
+                    : <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted"><Package className="size-5" /></span>}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium leading-6">{r.name}</div>
+                    <div className="truncate text-xs text-muted">{[r.brand, r.sku && `کد ${r.sku}`, r.shelf && `قفسه ${r.shelf}`].filter(Boolean).join(" · ") || "—"}{!r.is_active && " · فقط انبار"}</div>
                   </div>
-                  <div className="mt-0.5 truncate text-xs text-muted">{[r.sku && `کد ${r.sku}`, r.shelf && `قفسه ${r.shelf}`, r.brand].filter(Boolean).join(" · ") || "—"}</div>
+                  <StockCell r={r} align="end" />
                 </div>
-                <div className={`w-20 shrink-0 rounded-xl px-2 py-2 text-center ${r.status === "out" ? "bg-danger/10 text-danger" : r.status === "low" ? "bg-warn/15 text-warn" : "bg-surface-2 text-ink"}`}>
-                  <div className="text-[10px] opacity-70">موجودی</div>
-                  <div className="text-2xl font-bold leading-8 tabular">{r.stock == null ? "∞" : num(r.stock)}</div>
-                  <div className="truncate text-[10px] opacity-70">{r.unit_display}</div>
+                <div className="mt-2.5 grid grid-cols-3 gap-x-3 gap-y-2 border-t border-line pt-2.5 text-xs">
+                  <Cell label="قیمت فروش" value={r.price ? toman(r.price, false) : "بدون قیمت"} tone={r.price ? "text-ink" : "text-danger"} />
+                  {seeCost && r.cost_price != null ? <Cell label="قیمت خرید" value={toman(r.cost_price, false)} /> : <Cell label="مصرف‌کننده" value={r.old_price ? toman(r.old_price, false) : "—"} />}
+                  <Cell label="فروش ۳۰ روز" value={num(r.sold_30d)} />
                 </div>
-              </div>
-              <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-line pt-2.5 text-xs sm:grid-cols-4">
-                {seeCost && r.cost_price != null && <Cell label="قیمت خرید" value={toman(r.cost_price, false)} />}
-                {r.old_price ? <Cell label="قیمت مصرف‌کننده" value={toman(r.old_price, false)} /> : null}
-                <Cell label="قیمت فروش" value={r.price ? toman(r.price, false) : "بدون قیمت"} />
-                <Cell label="فروش ۳۰ روز" value={num(r.sold_30d)} />
-                {seeCost && r.margin != null && <Cell label="حاشیه سود" value={`${num(r.margin, 1)}٪`} tone={r.margin < 0 ? "text-danger" : "text-ok"} />}
-              </div>
-            </Card>
-          ))}
-        </div>
+              </Card>
+            ))}
+          </div>
+        </>
       )}
       {sel && <ProductSheet row={sel} onClose={() => setSel(null)} />}
+    </div>
+  );
+}
+
+/** موجودی: عدد درشت + واحد + برچسب وضعیت، به‌جای کادر ثابتی که عدد بزرگ را می‌شکست */
+function StockCell({ r, align = "start" }: { r: Row; align?: "start" | "end" }) {
+  const st = STATUS[r.status];
+  const color = r.status === "out" ? "text-danger" : r.status === "low" ? "text-warn" : "text-ink";
+  return (
+    <div className={`shrink-0 ${align === "end" ? "text-left" : ""}`}>
+      <div className="flex items-baseline gap-1">
+        <b className={`text-lg tabular leading-6 ${color}`}>{r.stock == null ? "∞" : num(r.stock)}</b>
+        <span className="text-xs text-muted">{r.unit_display}</span>
+      </div>
+      <div className="mt-0.5"><Badge tone={st.tone}>{st.label}</Badge></div>
     </div>
   );
 }

@@ -89,47 +89,47 @@ export default function MyShop() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(9.25rem,1fr))] gap-3">
-          {rows.map((p) => (
-            <Card key={p.id} className={cx("overflow-hidden", !p.is_active && "opacity-60")}>
-              <div className="relative aspect-square bg-surface-2">
-                {p.image
-                  ? <img src={p.image} alt="" className="size-full object-contain p-2" />
-                  : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
-                <div className="absolute right-2 top-2 flex gap-1">
-                  {!p.is_active && <Badge tone="neutral">پنهان</Badge>}
-                  <Badge tone={p.status === "approved" ? "ok" : p.status === "rejected" ? "danger" : "warn"}>{p.status_display}</Badge>
-                  {!p.is_available && <Badge tone="warn">ناموجود</Badge>}
-                  {p.discount_percent ? <Badge tone="ok">{num(p.discount_percent)}٪ تخفیف</Badge> : null}
-                  {featured && p.sold_out && <Badge tone="danger">تمام شد</Badge>}
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="truncate font-medium">{p.name}</div>
-                <div className="mt-0.5 truncate text-xs text-muted">
-                  {p.category_name || "بدون دسته"} · هر {p.unit_display}{p.brand && ` · ${p.brand}`}
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="font-bold tabular">{toman(p.price)}</span>
-                  {p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
-                </div>
-                {featured && (
-                  <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-muted">
-                    <span>الویت: {num(p.order)}</span>
-                    <span>موجودی: {p.stock == null ? "نامحدود" : num(p.stock)}</span>
-                    <span>سقف خرید: {p.per_user_limit == null ? "ندارد" : num(p.per_user_limit)}</span>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+          {rows.map((p) => {
+            const soldOut = !p.is_available || (featured && p.sold_out);
+            return (
+              <Card key={p.id} className="flex min-w-0 flex-col overflow-hidden">
+                <div className={cx("relative aspect-[4/3] bg-surface-2", (!p.is_active || soldOut) && "opacity-70")}>
+                  {p.image
+                    ? <img src={p.image} alt="" className="size-full object-contain p-3" />
+                    : <span className="grid size-full place-items-center text-muted"><Package className="size-9" /></span>}
+                  {p.discount_percent ? <span className="absolute left-2 top-2 rounded-lg bg-danger px-2 py-0.5 text-xs font-bold text-white">{num(p.discount_percent)}٪</span> : null}
+                  <div className="absolute right-2 top-2 flex flex-col items-start gap-1">
+                    {!p.is_active && <Badge tone="neutral">پنهان</Badge>}
+                    {soldOut && <Badge tone="danger">{featured && p.sold_out ? "تمام شد" : "ناموجود"}</Badge>}
+                    {!featured && p.status !== "approved" && <Badge tone={p.status === "rejected" ? "danger" : "warn"}>{p.status_display}</Badge>}
                   </div>
-                )}
-                <div className="mt-3 flex gap-2">
-                  <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)}>ویرایش</Button>
-                  <Button size="sm" variant="ghost" icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)}>
-                    {p.is_active ? "پنهان" : "نمایش"}
-                  </Button>
-                  <Button size="sm" variant="ghost" className="text-danger" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
                 </div>
-              </div>
-            </Card>
-          ))}
+                <div className="flex flex-1 flex-col p-3">
+                  <div className="line-clamp-2 min-h-[2.75rem] text-sm font-medium leading-[1.4]" title={p.name}>{p.name}</div>
+                  <div className="mt-1 truncate text-xs text-muted">{p.category_name || "بدون دسته"}{p.brand && ` · ${p.brand}`}</div>
+                  <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-bold tabular">{toman(p.price)}</span>
+                    {p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
+                  </div>
+                  <div className="text-[11px] text-muted">هر {p.unit_display}</div>
+                  {featured && (
+                    <dl className="mt-2.5 grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-2 text-center">
+                      <div><dt className="text-[10px] text-muted">موجودی</dt><dd className="text-xs font-semibold tabular">{p.stock == null ? "∞" : num(p.stock)}</dd></div>
+                      <div><dt className="text-[10px] text-muted">سقف خرید</dt><dd className="text-xs font-semibold tabular">{p.per_user_limit == null ? "—" : num(p.per_user_limit)}</dd></div>
+                      <div><dt className="text-[10px] text-muted">الویت</dt><dd className="text-xs font-semibold tabular">{num(p.order)}</dd></div>
+                    </dl>
+                  )}
+                  <div className="mt-auto flex gap-1.5 pt-3">
+                    <Button size="sm" variant="secondary" className="flex-1" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)}>ویرایش</Button>
+                    <Button size="sm" variant="ghost" aria-label={p.is_active ? "پنهان کردن" : "نمایش"} title={p.is_active ? "پنهان کردن از فروشگاه" : "نمایش در فروشگاه"}
+                      icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
+                    <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
       {editing && <ProductForm product={editing === "new" ? null : editing} featured={featured} onClose={() => setEditing(null)} />}

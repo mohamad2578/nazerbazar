@@ -37,6 +37,12 @@ class StoreSettings(TimeStamped):
     # زمان‌بندی ارسال: حداقل فاصله‌ی ثبت سفارش تا شروع بازه، و تا چند روز آینده مشتری می‌تواند بازه انتخاب کند
     slot_lead_minutes = models.PositiveSmallIntegerField("حداقل فاصله تا شروع بازه (دقیقه)", default=60)
     slot_days_ahead = models.PositiveSmallIntegerField("تعداد روزهای آینده برای انتخاب", default=3)
+    # ساعت فعالیت فروشگاه و شیوه‌ی تعیین زمان تحویل: مشتری خودش بازه را برگزیند، یا سامانه به ترتیب ثبت سفارش و بر پایه‌ی ظرفیت
+    # بازه‌ها (مثلا ۲۰ سفارش اول ۱۰ تا ۱۲، ۲۰ سفارش بعد ۱۲ تا ۱۴) زمان را تعیین کند
+    open_time = models.TimeField("شروع ساعت فعالیت", null=True, blank=True)
+    close_time = models.TimeField("پایان ساعت فعالیت", null=True, blank=True)
+    slot_mode = models.CharField("شیوه تعیین زمان تحویل", max_length=8, default="choose",
+                                 choices=[("choose", "مشتری انتخاب می‌کند"), ("auto", "خودکار بر اساس ترتیب سفارش")])
 
     class Meta:
         verbose_name = "تنظیمات مالی فروشگاه"

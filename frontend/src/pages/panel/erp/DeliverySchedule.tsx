@@ -1,18 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, cx, ErrorBox, Field, Input, Loading, PageHeader, Sheet, useToast } from "../../../components/ui";
+import { Badge, Button, Card, cx, ErrorBox, Field, Input, Loading, PageHeader, PriceInput, Sheet, useToast } from "../../../components/ui";
 import DateInput, { jalaliLabel } from "../../../components/JalaliDate";
 import { api } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
-import { num } from "../../../lib/format";
+import { num, toman, toToman } from "../../../lib/format";
+import { toIntRial } from "../../../lib/erp";
 import { ORDER_TONE, slotText, type OrderT } from "../../../lib/orders";
 
 type Win = { weekday: number; start: string; end: string; capacity: number; is_active: boolean };
 type Brief = { id: number; code: string; customer_name: string; status: string; status_display: string; address: string; delivery_date: string | null; delivery_start: string | null; delivery_end: string | null; schedule_note: string };
 type Overview = {
   enabled: boolean; can_manage: boolean;
-  config: { lead_minutes: number; days_ahead: number; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
+  config: { lead_minutes: number; days_ahead: number; open_time: string; close_time: string; slot_mode: "choose" | "auto"; delivery_fee: number; free_delivery_over: number | null; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
   board: ({ unscheduled: Brief[]; overdue: Brief[] } & Partial<{ date: string; weekday: string; closed: boolean; closed_note: string; total: number; slots: { start: string; end: string; capacity: number | null; custom: boolean; orders: Brief[] }[] }>)[];
 };
 // ترتیب نمایش هفته‌ی ایرانی: شنبه تا جمعه (weekday پایتون: دوشنبه=۰ … یکشنبه=۶)
@@ -102,9 +103,10 @@ export default function DeliverySchedule() {
   const d = q.data;
   return (
     <div className="space-y-4">
-      <PageHeader title="زمان‌بندی ارسال" subtitle="سفارش‌هایی که خارج از ساعت کاری ثبت می‌شوند، در بازه‌ی انتخابی مشتری یا زمانی که شما تعیین می‌کنید ارسال می‌شوند." actions={d?.can_manage ? <Button variant="secondary" onClick={() => setCfg(true)}>تنظیم بازه‌ها</Button> : undefined} />
+      <PageHeader title="زمان‌بندی ارسال" subtitle="سفارش‌هایی که خارج از ساعت کاری ثبت می‌شوند، در بازه‌ی انتخابی مشتری یا زمانی که شما تعیین می‌کنید ارسال می‌شوند." actions={d?.can_manage ? <Button variant="secondary" onClick={() => setCfg(true)}>تنظیمات ارسال</Button> : undefined} />
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : d && (
         <>
+          <HoursSummary c={d.config} />
           {!d.enabled && <Card className="p-3 text-sm text-muted">هنوز بازه‌ای تعریف نشده؛ مشتری زمان انتخاب نمی‌کند و سفارش‌ها «در اسرع وقت» ارسال می‌شوند. {d.can_manage && "از «تنظیم بازه‌ها» شروع کنید."}</Card>}
           {d.board[0].overdue.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-danger">گذشته‌ی ارسال‌نشده ({num(d.board[0].overdue.length)})</h3>{d.board[0].overdue.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
           {d.board[0].unscheduled.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-warn">بدون زمان ارسال — در اسرع وقت ({num(d.board[0].unscheduled.length)})</h3>{d.board[0].unscheduled.map((o) => <OrderRow key={o.id} o={o} onPick={setPicked} />)}</Card>}
@@ -141,6 +143,11 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
   const [wins, setWins] = useState<Win[]>(o.config.windows.map((w) => ({ ...w })));
   const [lead, setLead] = useState(String(o.config.lead_minutes));
   const [ahead, setAhead] = useState(String(o.config.days_ahead));
+  const [hasHours, setHasHours] = useState(!!o.config.open_time);
+  const [openT, setOpenT] = useState(o.config.open_time || "08:00"); const [closeT, setCloseT] = useState(o.config.close_time || "20:00");
+  const [mode, setMode] = useState(o.config.slot_mode);
+  const [fee, setFee] = useState(o.config.delivery_fee ? String(toToman(o.config.delivery_fee)) : "");
+  const [freeOver, setFreeOver] = useState(o.config.free_delivery_over ? String(toToman(o.config.free_delivery_over)) : "");
   const [cDate, setCDate] = useState(""); const [cNote, setCNote] = useState("");
   const [qDays, setQDays] = useState<number[]>([5, 6, 0, 1, 2]); const [qFrom, setQFrom] = useState("09:00"); const [qTo, setQTo] = useState("17:00");
   const [qLen, setQLen] = useState(120); const [qCap, setQCap] = useState(10);
@@ -152,8 +159,12 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
     toast(`${num(made.length)} بازه ساخته شد؛ برای ثبت نهایی «ذخیره بازه‌ها» را بزن`);
   };
   const save = useMutation({
-    mutationFn: () => api.put("/erp/delivery/config/", { lead_minutes: Number(lead), days_ahead: Number(ahead), windows: wins }),
-    onSuccess: () => { toast("بازه‌ها ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
+    mutationFn: () => api.put("/erp/delivery/config/", {
+      lead_minutes: Number(lead), days_ahead: Number(ahead), windows: wins, slot_mode: mode,
+      open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "",
+      delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null,
+    }),
+    onSuccess: () => { toast("تنظیمات ارسال ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
   const addClosure = useMutation({
@@ -169,8 +180,29 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
     setWins([...wins.filter((w) => w.weekday === from || !WEEK_ORDER.includes(w.weekday)), ...WEEK_ORDER.filter((d) => d !== from && d !== 4).flatMap((d) => src.map((w) => ({ ...w, weekday: d })))]);
   };
   return (
-    <Sheet open onClose={onClose} title="تنظیم بازه‌های ارسال" wide
-      footer={<Button className="w-full" loading={save.isPending} onClick={() => save.mutate()}>ذخیره بازه‌ها</Button>}>
+    <Sheet open onClose={onClose} title="تنظیمات ارسال و بازه‌ها" wide
+      footer={<Button className="w-full" loading={save.isPending} onClick={() => save.mutate()}>ذخیره تنظیمات</Button>}>
+      <div className="mb-3 space-y-3 rounded-xl border border-line p-3">
+        <div className="text-sm font-semibold">هزینه ارسال پیک</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="هزینه ارسال" hint="خالی یا صفر = ارسال همیشه رایگان"><PriceInput value={fee} onChange={setFee} /></Field>
+          <Field label="ارسال رایگان برای خرید بالاتر از" hint="خالی = همیشه هزینه ارسال گرفته می‌شود"><PriceInput value={freeOver} onChange={setFreeOver} /></Field>
+        </div>
+        <p className="text-xs text-muted">مشتری قبل از ثبت سفارش می‌بیند تا چه مبلغی ارسال رایگان است و اگر کمتر باشد چقدر هزینه ارسال می‌دهد.</p>
+      </div>
+      <div className="mb-3 space-y-3 rounded-xl border border-line p-3">
+        <div className="text-sm font-semibold">ساعت فعالیت فروشگاه</div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={hasHours} onChange={(e) => setHasHours(e.target.checked)} /> ساعت کاری مشخص دارد</label>
+        {hasHours && <div className="flex items-center gap-2 text-sm">از <TimeSelect value={openT} onChange={setOpenT} className="w-28" /> تا <TimeSelect value={closeT} onChange={setCloseT} className="w-28" /></div>}
+        <p className="text-xs text-muted">سفارشی که بعد از پایان ساعت فعالیت ثبت شود، به مشتری اعلام می‌شود که فروشگاه بسته است و زمان تحویلش کی خواهد بود؛ در حالت خودکار از روز بعد حساب می‌شود.</p>
+      </div>
+      <div className="mb-3 space-y-2 rounded-xl border border-line p-3">
+        <div className="text-sm font-semibold">شیوه‌ی تعیین زمان تحویل</div>
+        {([["choose", "مشتری بازه را خودش انتخاب می‌کند"], ["auto", "خودکار، به ترتیب ثبت سفارش"]] as const).map(([v, l]) => (
+          <label key={v} className="flex items-center gap-2 text-sm"><input type="radio" name="slotmode" className="size-4" checked={mode === v} onChange={() => setMode(v)} /> {l}</label>
+        ))}
+        {mode === "auto" && <p className="rounded-lg bg-brand-soft p-2 text-xs leading-6 text-brand">سامانه هر سفارش را در اولین بازه‌ی دارای ظرفیت می‌گذارد. مثلا اگر بازه‌ی ۱۰ تا ۱۲ ظرفیت ۲۰ و بازه‌ی ۱۲ تا ۱۴ ظرفیت ۲۰ داشته باشد، ۲۰ سفارش اول ۱۰ تا ۱۲ و سفارش‌های ۲۱ تا ۴۰ ۱۲ تا ۱۴ می‌شوند. زمان دقیق به مشتری نمایش داده می‌شود. ظرفیت هر بازه را در پایین تعیین کنید.</p>}
+      </div>
       <p className="mb-3 text-xs leading-6 text-muted">اگر هیچ بازه‌ی فعالی نباشد، مشتری زمانی انتخاب نمی‌کند و سفارش «در اسرع وقت» ارسال می‌شود. ظرفیت = حداکثر تعداد سفارش در آن بازه؛ بعد از پر شدن، بازه برای مشتری بسته می‌شود.</p>
       <div className="rounded-xl border border-brand/40 bg-brand-soft/40 p-3">
         <div className="mb-2 text-sm font-semibold">ساخت سریع بازه‌ها</div>
@@ -225,5 +257,16 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
         <Button variant="secondary" disabled={!cDate} loading={addClosure.isPending} onClick={() => addClosure.mutate()}>افزودن</Button>
       </div>
     </Sheet>
+  );
+}
+
+
+function HoursSummary({ c }: { c: Overview["config"] }) {
+  return (
+    <Card className="flex flex-wrap items-center gap-x-5 gap-y-1 p-3 text-sm">
+      <span>ساعت فعالیت: <b>{c.open_time ? `${fa(c.open_time)} تا ${fa(c.close_time)}` : "تعیین نشده"}</b></span>
+      <span>زمان تحویل: <b>{c.slot_mode === "auto" ? "خودکار بر اساس ترتیب سفارش" : "انتخاب مشتری"}</b></span>
+      <span>هزینه ارسال: <b>{c.delivery_fee ? toman(c.delivery_fee) : "رایگان"}</b>{c.delivery_fee > 0 && c.free_delivery_over ? <> · رایگان بالای <b>{toman(c.free_delivery_over)}</b></> : null}</span>
+    </Card>
   );
 }

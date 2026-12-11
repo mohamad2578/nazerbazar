@@ -24,17 +24,55 @@ const PAYMENTS = [
 
 type SlotDay = { date: string; weekday: string; slots: { start: string; end: string; capacity: number; used: number; left: number }[] };
 export type Slot = { date: string; start: string };
+type SlotData = {
+  enabled: boolean; days: SlotDay[]; open_time?: string | null; close_time?: string | null; is_open?: boolean; mode?: "choose" | "auto";
+  preview?: { date: string; start: string; end: string } | null; delivery_fee?: number; free_delivery_over?: number | null;
+};
+const useSlotData = (storeId: number, enabled = true) =>
+  useQuery({ queryKey: ["delivery-slots", storeId], queryFn: () => api.get<SlotData>(`/public/stores/${storeId}/delivery-slots/`), refetchInterval: 60_000, enabled });
+const hhmm = (t?: string | null) => (t ? `${num(Number(t.slice(0, 2)))}:${t.slice(3, 5)}` : "");
+/** «امروز» / «فردا» / نام روز، همراه با تاریخ شمسی */
+function dayPhrase(iso: string) {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(`${iso}T00:00:00`).getTime() - d0.getTime()) / 86_400_000);
+  const name = diff === 0 ? "امروز" : diff === 1 ? "فردا" : diff === 2 ? "پس‌فردا" : ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"][new Date(`${iso}T00:00:00`).getDay()];
+  return `${name} ${jalaliLabel(iso)}`;
+}
+const slotSentence = (p: { date: string; start: string; end: string }) => `${dayPhrase(p.date)} ساعت ${hhmm(p.start)} الی ${hhmm(p.end)}`;
 
 /** انتخاب بازه‌ی تحویل (روز + ساعت)؛ اگر فروشگاه بازه تعریف نکرده باشد چیزی نشان نمی‌دهد. */
 function SlotPicker({ storeId, value, onChange, error }: { storeId: number; value: Slot | null; onChange: (s: Slot | null) => void; error?: string }) {
-  const q = useQuery({ queryKey: ["delivery-slots", storeId], queryFn: () => api.get<{ enabled: boolean; days: SlotDay[] }>(`/public/stores/${storeId}/delivery-slots/`), refetchInterval: 60_000 });
+  const q = useSlotData(storeId);
   const days = q.data?.days ?? [];
   const [day, setDay] = useState<string>("");
-  if (!q.data?.enabled) return null;
+  if (!q.data) return null;
+  const hours = q.data.open_time && q.data.close_time ? `${hhmm(q.data.open_time)} تا ${hhmm(q.data.close_time)}` : "";
+  const closed = !!hours && q.data.is_open === false;
+  if (!q.data.enabled) {
+    return closed ? <p className="rounded-xl bg-warn-soft p-2.5 text-xs leading-6 text-warn sm:col-span-2">فروشگاه اکنون بسته است (ساعت فعالیت {hours}). سفارش شما ثبت می‌شود و پس از شروع کار فروشگاه پردازش می‌شود.</p> : null;
+  }
+  if (q.data.mode === "auto") {
+    const p = q.data.preview;
+    return (
+      <div className="sm:col-span-2">
+        {closed && <p className="mb-2 rounded-xl bg-warn-soft p-2.5 text-xs leading-6 text-warn">فروشگاه اکنون بسته است (ساعت فعالیت {hours}). سفارش شما ثبت می‌شود و از ساعت شروع کار فروشگاه پردازش خواهد شد.</p>}
+        <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><CalendarClock className="size-4" /> زمان تحویل</div>
+        {p ? (
+          <div className="rounded-xl border border-brand/40 bg-brand-soft p-3 text-sm leading-7 text-brand">
+            زمان تحویل بسته‌ی شما <b>{slotSentence(p)}</b> خواهد بود.
+            <div className="text-[11px] opacity-80">این زمان بر اساس ترتیب ثبت سفارش‌ها تعیین می‌شود و پس از ثبت سفارش در «سفارش‌های من» هم نمایش داده می‌شود.</div>
+          </div>
+        ) : <p className="rounded-xl bg-danger-soft p-2.5 text-xs leading-6 text-danger">در حال حاضر ظرفیت ارسال تکمیل است؛ بعداً دوباره تلاش کنید.</p>}
+        {error && <p className="mt-1 text-xs text-danger">{error}</p>}
+      </div>
+    );
+  }
   const cur = days.find((d) => d.date === (value?.date ?? day)) ?? days[0];
   return (
     <div className="sm:col-span-2">
+      {closed && <p className="mb-2 rounded-xl bg-warn-soft p-2.5 text-xs leading-6 text-warn">فروشگاه اکنون بسته است (ساعت فعالیت {hours}). بازه‌ی تحویل را انتخاب کنید؛ سفارش شما در همان زمان تحویل داده می‌شود.</p>}
       <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><CalendarClock className="size-4" /> زمان تحویل</div>
+      {value && <p className="mb-2 rounded-xl bg-brand-soft p-2 text-xs leading-6 text-brand">زمان تحویل بسته‌ی شما {slotSentence({ date: value.date, start: value.start, end: cur?.slots.find((s) => s.start === value.start)?.end ?? "" })} خواهد بود.</p>}
       {!days.length ? <p className="rounded-xl bg-danger-soft p-2.5 text-xs leading-6 text-danger">در حال حاضر بازه‌ی تحویلی باز نیست؛ بعداً دوباره تلاش کنید.</p> : (
         <>
           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -84,7 +122,8 @@ export default function ShopCart({
   const [done, setDone] = useState<OrderT | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
-  const slotsOn = useQuery({ queryKey: ["delivery-slots", storeId], queryFn: () => api.get<{ enabled: boolean; days: SlotDay[] }>(`/public/stores/${storeId}/delivery-slots/`), enabled: !!featured && open }).data?.enabled;
+  const slotData = useSlotData(storeId, !!featured && open).data;
+  const slotsOn = slotData?.enabled;
   const addressId = address?.id ?? null;
   const [f, setF] = useState({
     customer_name: user ? `${user.first_name} ${user.last_name}`.trim() : "",
@@ -136,7 +175,11 @@ export default function ShopCart({
   });
   const err = fieldErrors(m.error);
   const needAddress = f.delivery === "delivery" && (!addressId || (!!featured && !address?.lat));
-  const needSlot = !!featured && !!slotsOn && f.delivery === "delivery" && !slot;
+  const autoMode = slotData?.mode === "auto";
+  const needSlot = !!featured && !!slotsOn && f.delivery === "delivery" && (autoMode ? !slotData?.preview : !slot);
+  const feeBase = slotData?.delivery_fee ?? 0;
+  const freeOver = slotData?.free_delivery_over ?? null;
+  const shipFee = featured && f.delivery === "delivery" && feeBase > 0 && (freeOver == null || total < freeOver) ? feeBase : 0;
   const walletShort = f.payment_method === "wallet" && wallet.data && balance < total * 1;
 
   if (!count && !done) return null;
@@ -228,6 +271,17 @@ export default function ShopCart({
             <span>مبلغ قابل پرداخت{featured && " (پیش از مالیات و ارسال)"}</span>
             <b className="tabular text-base">{toman(total)}</b>
           </div>
+          {featured && f.delivery === "delivery" && feeBase > 0 && (
+            <div className="mt-1 flex items-center justify-between text-xs">
+              <span className="text-muted">هزینه ارسال با پیک</span>
+              <b className={cx("tabular", shipFee ? "" : "text-ok")}>{shipFee ? toman(shipFee) : "رایگان"}</b>
+            </div>
+          )}
+          {featured && f.delivery === "delivery" && feeBase > 0 && freeOver != null && (
+            <p className={cx("mt-1 text-[11px] leading-5", shipFee ? "text-brand" : "text-ok")}>
+              {shipFee ? `با ${toman(freeOver - total)} خرید بیشتر، ارسال رایگان می‌شود (ارسال رایگان برای خرید بالاتر از ${toman(freeOver)}).` : "ارسال این سفارش رایگان است."}
+            </p>
+          )}
         </div>
 
         {user && featured && (
@@ -316,6 +370,7 @@ export default function ShopCart({
               <Badge tone="warn">در انتظار تایید فروشگاه</Badge>
               <Badge tone={done.payment_status === "paid" ? "ok" : "neutral"}>{done.payment_method_display} · {done.payment_status_display}</Badge>
             </div>
+            {done.delivery_date && <p className="mt-3 rounded-xl bg-brand-soft p-3 text-sm leading-7 text-brand">زمان تحویل بسته‌ی شما <b>{slotSentence({ date: done.delivery_date, start: done.delivery_start ?? "", end: done.delivery_end ?? "" })}</b> خواهد بود.</p>}
             {done.savings > 0 && <p className="mt-3 text-sm text-ok">با این خرید {toman(done.savings)} صرفه‌جویی کردید.</p>}
             <Link to="/orders" className="mt-4 block text-sm text-brand underline">مشاهده فاکتور و پیگیری سفارش</Link>
           </div>

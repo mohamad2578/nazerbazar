@@ -441,6 +441,42 @@ class StaffUnitTests(Base):
         # بازه‌ی دیگر آزاد است
         self.assertEqual(self._slot_order(day, "15:00", other).status_code, 201)
 
+    def test_auto_slot_mode_hours_and_fee_settings(self):
+        from datetime import datetime
+
+        r = self._windows(slot_mode="auto", open_time="08:00", close_time="20:00", delivery_fee=300_000, free_delivery_over=5_000_000)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual((r.data["slot_mode"], r.data["open_time"], r.data["delivery_fee"], r.data["free_delivery_over"]), ("auto", "08:00", 300_000, 5_000_000))
+        # فقط سرپرست فروش/مدیر؛ ساعت ناقص یا برعکس رد می‌شود
+        bad = self._windows(open_time="20:00", close_time="08:00")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self._windows(open_time="08:00").status_code, 400)
+        self._windows(slot_mode="auto", open_time="08:00", close_time="20:00", delivery_fee=300_000, free_delivery_over=5_000_000)
+        info = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data
+        self.assertEqual((info["mode"], info["delivery_fee"], info["free_delivery_over"], info["close_time"]), ("auto", 300_000, 5_000_000, "20:00"))
+        self.assertIsNotNone(info["preview"])
+        # انتخاب خودکار: پیش از پایان کار همان روز، بعد از پایان کار از فردا
+        from apps.shop import delivery
+
+        tz = timezone.get_current_timezone()
+        morning = timezone.make_aware(datetime(2030, 1, 2, 7, 0), tz)
+        night = timezone.make_aware(datetime(2030, 1, 2, 21, 0), tz)
+        self.assertEqual(delivery.auto_pick(self.fs, morning)[:2][0].isoformat(), "2030-01-02")
+        self.assertEqual(str(delivery.auto_pick(self.fs, morning)[1]), "09:00:00")
+        self.assertEqual(delivery.auto_pick(self.fs, night)[0].isoformat(), "2030-01-03")
+        # ثبت سفارش بدون انتخاب بازه: به ترتیب ظرفیت‌ها پر می‌شود (۹:۰۰ ظرفیت ۱، ۱۵:۰۰ ظرفیت ۲) و کسی دو بار در یک بازه بیش از ظرفیت نمی‌افتد
+        got = []
+        for i in range(3):
+            u = User.objects.create_user(f"091255{50100 + i}", first_name="x")
+            body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
+                    "lng": "48.5", "payment_method": "online"}
+            r = self.client_for(u).post(f"/api/public/stores/{self.fs.pk}/order/", body, format="json")
+            self.assertEqual(r.status_code, 201, r.data)
+            got.append((r.data["delivery_date"], r.data["delivery_start"]))
+        self.assertEqual(got, sorted(got))
+        for slot in set(got):
+            self.assertLessEqual(got.count(slot), 1 if slot[1] == "09:00:00" else 2)
+
     def test_sales_head_reschedules_order_and_closure(self):
         self._windows()
         day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]

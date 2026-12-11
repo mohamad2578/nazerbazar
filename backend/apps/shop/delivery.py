@@ -80,8 +80,54 @@ def slots(store, now=None) -> list[dict]:
     return days
 
 
+def _after_close(fin, now) -> bool:
+    return bool(fin.close_time and now.time() >= fin.close_time)
+
+
+def auto_pick(store, now=None) -> tuple[date_cls, time_cls, time_cls] | None:
+    """شیوه‌ی خودکار: اولین بازه‌ی دارای ظرفیت که هنوز شروع نشده؛ بعد از پایان ساعت فعالیت امروز، از فردا شروع می‌شود.
+    چون هر بازه ظرفیت مشخص دارد، «۲۰ سفارش اول در بازه‌ی اول، ۲۰ سفارش بعدی در بازه‌ی دوم…» خودبه‌خود برقرار است."""
+    now = now or timezone.localtime()
+    fin = _settings(store)
+    today = now.date().isoformat()
+    for day in slots(store, now):
+        if day["date"] == today and _after_close(fin, now):
+            continue
+        for s in day["slots"]:
+            if s["left"] > 0:
+                return parse_date(day["date"]), parse_time(s["start"]), parse_time(s["end"])
+    return None
+
+
+def info(store, now=None) -> dict:
+    """اطلاعات نمایش به مشتری: ساعت کار، شیوه‌ی زمان‌بندی، پیش‌نمایش زمان تحویل و هزینه‌ی ارسال."""
+    now = now or timezone.localtime()
+    fin = _settings(store)
+    t = lambda v: v.strftime("%H:%M") if v else None
+    is_open = True
+    if fin.open_time and fin.close_time:
+        is_open = fin.open_time <= now.time() < fin.close_time if fin.open_time < fin.close_time else (now.time() >= fin.open_time or now.time() < fin.close_time)
+    elif fin.close_time:
+        is_open = not _after_close(fin, now)
+    elif fin.open_time:
+        is_open = now.time() >= fin.open_time
+    preview = None
+    if enabled(store) and fin.slot_mode == "auto":
+        p = auto_pick(store, now)
+        if p:
+            preview = {"date": p[0].isoformat(), "start": t(p[1]), "end": t(p[2])}
+    return {"open_time": t(fin.open_time), "close_time": t(fin.close_time), "is_open": is_open, "mode": fin.slot_mode, "preview": preview,
+            "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over}
+
+
 def claim(store, date_value, start_value) -> tuple[date_cls, time_cls, time_cls]:
-    """بازه‌ی انتخاب‌شده‌ی مشتری را اعتبارسنجی می‌کند (باید داخل تراکنش و بعد از قفل ردیف تنظیمات صدا زده شود)."""
+    """بازه‌ی انتخاب‌شده‌ی مشتری را اعتبارسنجی می‌کند (باید داخل تراکنش و بعد از قفل ردیف تنظیمات صدا زده شود).
+    در شیوه‌ی خودکار، انتخاب مشتری نادیده گرفته و اولین بازه‌ی دارای ظرفیت داده می‌شود."""
+    if _settings(store).slot_mode == "auto":
+        picked = auto_pick(store)
+        if not picked:
+            raise ValidationError({"delivery_slot": "در حال حاضر ظرفیت ارسال تکمیل است؛ لطفا بعدا دوباره تلاش کنید."})
+        return picked
     d, st = parse_date(date_value), parse_time(start_value)
     if not d or not st:
         raise ValidationError({"delivery_slot": "زمان تحویل را انتخاب کنید."})

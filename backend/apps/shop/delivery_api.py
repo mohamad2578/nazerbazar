@@ -20,6 +20,8 @@ def _config(store) -> dict:
     fin = inventory.get_settings(store)
     return {
         "lead_minutes": fin.slot_lead_minutes, "days_ahead": fin.slot_days_ahead,
+        "open_time": fin.open_time.strftime("%H:%M") if fin.open_time else "", "close_time": fin.close_time.strftime("%H:%M") if fin.close_time else "",
+        "slot_mode": fin.slot_mode, "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over,
         "windows": [{"id": w.pk, "weekday": w.weekday, "start": w.start.strftime("%H:%M"), "end": w.end.strftime("%H:%M"),
                      "capacity": w.capacity, "is_active": w.is_active} for w in DeliveryWindow.objects.filter(store=store)],
         "closures": [{"id": c.pk, "date": c.date.isoformat(), "note": c.note} for c in DeliveryClosure.objects.filter(store=store)],
@@ -67,10 +69,28 @@ def schedule_config(request):
         raise ValidationError({"lead_minutes": "عدد نامعتبر است."})
     if not 0 <= lead <= 1440 or not 0 <= ahead <= 30:
         raise ValidationError({"lead_minutes": "فاصله تا شروع بازه ۰ تا ۱۴۴۰ دقیقه و روزهای آینده ۰ تا ۳۰ باشد."})
+    opens, closes = delivery.parse_time(d.get("open_time")), delivery.parse_time(d.get("close_time"))
+    if bool(opens) != bool(closes):
+        raise ValidationError({"open_time": "ساعت شروع و پایان فعالیت را با هم وارد کنید (یا هر دو را خالی بگذارید)."})
+    if opens and closes and opens >= closes:
+        raise ValidationError({"close_time": "پایان ساعت فعالیت باید بعد از شروع باشد."})
+    mode = d.get("slot_mode", "choose")
+    if mode not in ("choose", "auto"):
+        raise ValidationError({"slot_mode": "شیوه‌ی زمان‌بندی نامعتبر است."})
+    try:
+        fee = int(d.get("delivery_fee") or 0)
+        free_over = int(d["free_delivery_over"]) if d.get("free_delivery_over") not in (None, "", 0, "0") else None
+    except (TypeError, ValueError):
+        raise ValidationError({"delivery_fee": "مبلغ نامعتبر است."})
+    if not 0 <= fee <= 10_000_000_000 or (free_over is not None and not 0 < free_over <= 10_000_000_000_000):
+        raise ValidationError({"delivery_fee": "مبلغ هزینه ارسال یا سقف ارسال رایگان نامعتبر است."})
     with transaction.atomic():
         fin = inventory.get_settings(store)
         fin.slot_lead_minutes, fin.slot_days_ahead = lead, ahead
-        fin.save(update_fields=["slot_lead_minutes", "slot_days_ahead", "updated_at"])
+        fin.open_time, fin.close_time, fin.slot_mode = opens, closes, mode
+        fin.delivery_fee, fin.free_delivery_over = fee, free_over
+        fin.save(update_fields=["slot_lead_minutes", "slot_days_ahead", "open_time", "close_time", "slot_mode",
+                                "delivery_fee", "free_delivery_over", "updated_at"])
         DeliveryWindow.objects.filter(store=store).delete()
         DeliveryWindow.objects.bulk_create(clean)
     return Response(_config(store))
@@ -104,6 +124,7 @@ def closure_delete(request, pk):
 def public_slots(request, pk):
     """بازه‌های قابل انتخاب مشتری برای فروشگاه ویژه؛ enabled=false یعنی زمان‌بندی خاموش و سفارش «در اسرع وقت» ارسال می‌شود."""
     store = Store.objects.filter(pk=pk, status=Store.Status.ACTIVE, is_featured=True).first()
-    if not store or not delivery.enabled(store):
+    if not store:
         return Response({"enabled": False, "days": []})
-    return Response({"enabled": True, "days": delivery.slots(store)})
+    on = delivery.enabled(store)
+    return Response({"enabled": on, "days": delivery.slots(store) if on else [], **delivery.info(store)})

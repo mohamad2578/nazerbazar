@@ -496,11 +496,13 @@ class _SafeWriter:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, staff.perm_class("finance", "purchase.read", "movements.read", "catalog.read")])
+@permission_classes([IsAuthenticated, staff.perm_class("finance", "purchase.read", "movements.read", "catalog.read", "stocktake", "insights")])
 def export_csv(request, name):
-    """خروجی CSV (UTF-8 با BOM برای اکسل): sales | inventory | movements | expenses | purchases"""
+    """خروجی CSV (UTF-8 با BOM برای اکسل): sales | inventory | movements | expenses | purchases | purchase_items | suppliers | expiry"""
     need = {"sales": "finance", "expenses": "expenses", "purchases": "purchase.read", "movements": "movements.read",
-            "inventory": "catalog.read"}.get(name)
+            "inventory": "catalog.read", "purchase_items": "purchase.read", "suppliers": "purchase.read"}.get(name)
+    if name == "expiry" and not any(staff.can(request.user, p, staff.active_store(request.user)) for p in ("stocktake", "insights", "purchase.read")):
+        raise PermissionDenied("دسترسی ندارید.")
     store = featured_store(request, need) if need else featured_store(request)
     start, end = erp_reports.parse_range(request.query_params)
     out = HttpResponse(content_type="text/csv; charset=utf-8")
@@ -536,6 +538,37 @@ def export_csv(request, name):
         w.writerow(["تاریخ", "شماره", "تامین‌کننده", "جمع (ریال)", "پرداخت‌شده (ریال)"])
         for i in PurchaseInvoice.objects.filter(store=store, date__gte=start, date__lte=end).select_related("supplier").prefetch_related("payments"):
             w.writerow([i.date, i.number, i.supplier.name, i.total, sum(p.amount for p in i.payments.all())])
+    elif name == "purchase_items":
+        w.writerow(["تاریخ", "شماره فاکتور", "تامین‌کننده", "کالا", "برند", "شرکت", "تعداد", "قیمت واحد (ریال)", "جمع ردیف (ریال)",
+                    "گروه‌بندی", "تعداد در گروه", "شماره بچ", "تاریخ تولید", "تاریخ انقضا", "وضعیت"])
+        items = PurchaseItem.objects.filter(invoice__store=store, invoice__date__gte=start, invoice__date__lte=end).select_related("invoice__supplier", "product").order_by("invoice__date", "invoice_id", "id")
+        for it in items:
+            w.writerow([it.invoice.date, it.invoice.number, it.invoice.supplier.name, it.product.name, it.brand, it.company, it.qty, it.unit_cost, it.line_total,
+                        it.pack_label, it.pack_size if it.pack_label else "", it.batch_no, it.production_date or "", it.expiry_date or "",
+                        "باطل‌شده" if it.invoice.voided_at else ""])
+    elif name == "suppliers":
+        from django.db.models import Sum
+
+        w.writerow(["تامین‌کننده", "تلفن", "نشانی", "فعال", "جمع خرید (ریال)", "جمع پرداخت (ریال)", "مانده بدهی (ریال)"])
+        bought = dict(PurchaseInvoice.objects.filter(store=store, voided_at__isnull=True).values_list("supplier").annotate(t=Sum("total")))
+        paid = dict(SupplierPayment.objects.filter(store=store).values_list("supplier").annotate(t=Sum("amount")))
+        for s in Supplier.objects.filter(store=store).order_by("name"):
+            b, p = bought.get(s.pk, 0) or 0, paid.get(s.pk, 0) or 0
+            w.writerow([s.name, s.phone, s.address, "بله" if s.is_active else "خیر", b, p, b - p])
+    elif name == "expiry":
+        from . import erp_expiry
+
+        try:
+            days = max(1, min(int(request.query_params.get("days", 60)), 365))
+        except ValueError:
+            days = 60
+        rep = erp_expiry.expiry_report(store, days)
+        hide = _hide_cost(request)
+        w.writerow(["وضعیت", "کالا", "قفسه", "تعداد", "تاریخ انقضا", "روز مانده", "شماره بچ", "برند", "شرکت", "تاریخ خرید", "قیمت تمام‌شده"])
+        for label, rows in (("منقضی‌شده", rep["expired"]), ("نزدیک به انقضا", rep["soon"])):
+            for r in rows:
+                w.writerow([label, r["name"], r["shelf"], r["qty"], r["expiry_date"], r["days_left"], r["batch_no"], r["brand"], r["company"],
+                            r["purchased_on"], "" if hide else r["unit_cost"]])
     else:
         raise ValidationError({"detail": "گزارش نامعتبر است."})
     return out

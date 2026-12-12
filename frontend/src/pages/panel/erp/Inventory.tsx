@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, Download, History, Package, Plus, Printer, Search, SlidersHorizontal } from "lucide-react";
+import { ClipboardList, History, Package, Plus, Printer, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import DeleteProductSheet from "../../../components/DeleteProductSheet";
+import ExportButton from "../../../components/ExportSheet";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, PriceInput, Segmented, Select, Sheet, Stat, Textarea, useToast } from "../../../components/ui";
-import { api, download, fieldErrors, type Page } from "../../../lib/api";
+import { api, fieldErrors, type Page } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
 import { canSeeCost, inUnits } from "../../../lib/units";
 import { ProductForm } from "../MyShop";
@@ -31,6 +33,8 @@ export default function Inventory() {
   const [sel, setSel] = useState<Row | null>(null);
   const canDefine = inUnits(user, ["purchasing"]);
   const [newProduct, setNewProduct] = useState(false);
+  const canDeleteRow = !!user && (user.store?.unit === "manager" || (user.store?.unit === "purchasing" && !!user.store?.is_head));
+  const [deleting, setDeleting] = useState<Row | null>(null);
   const qc = useQueryClient();
   const clientOnly = status === "unpriced" || status === "unpublished";
   const list = useQuery({
@@ -53,7 +57,11 @@ export default function Inventory() {
           {canDefine && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setNewProduct(true)}>کالای جدید</Button>}
           <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => doPrint("list")}>چاپ گزارش</Button>
           <Button size="sm" variant="secondary" icon={<ClipboardList className="size-4" />} onClick={() => doPrint("count")}>برگه انبارگردانی</Button>
-          <Button size="sm" variant="secondary" icon={<Download className="size-4" />} onClick={() => download("/erp/export/inventory/", "inventory.csv")}>خروجی اکسل</Button>
+          <ExportButton items={[
+            { name: "inventory", label: "موجودی انبار", hint: "همه‌ی کالاها با موجودی، حد سفارش، قیمت‌ها و ارزش" },
+            { name: "movements", label: "دفتر حرکت انبار", hint: "ورود، خروج، تعدیل و ضایعات در بازه‌ی انتخابی", ranged: true },
+            { name: "expiry", label: "کالاهای منقضی یا نزدیک به انقضا" },
+          ]} />
         </div>}
       />
       {newProduct && <ProductForm product={null} featured onClose={() => { setNewProduct(false); qc.invalidateQueries({ queryKey: ["erp-inventory"] }); }} />}
@@ -88,6 +96,7 @@ export default function Inventory() {
                   <th className="px-3 py-2.5 font-medium">قیمت فروش</th>
                   <th className="px-3 py-2.5 font-medium">فروش ۳۰ روز</th>
                   {seeCost && <th className="px-3 py-2.5 font-medium">سود</th>}
+                  {canDeleteRow && <th className="w-10 px-2 py-2.5" />}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -109,6 +118,7 @@ export default function Inventory() {
                     <td className="px-3 py-2.5 font-semibold tabular">{r.price ? toman(r.price, false) : <span className="font-normal text-danger">بدون قیمت</span>}</td>
                     <td className="px-3 py-2.5 tabular">{num(r.sold_30d)}</td>
                     {seeCost && <td className={`px-3 py-2.5 tabular ${r.margin != null && r.margin < 0 ? "text-danger" : "text-ok"}`}>{r.margin != null ? `${num(r.margin, 1)}٪` : "—"}</td>}
+                    {canDeleteRow && <td className="px-2 py-2.5"><button type="button" aria-label="حذف کالا" title="حذف کالا از انبار و فروشگاه" onClick={(e) => { e.stopPropagation(); setDeleting(r); }} className="grid size-9 place-items-center rounded-lg text-danger hover:bg-danger/10"><Trash2 className="size-4" /></button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -133,12 +143,14 @@ export default function Inventory() {
                   {seeCost && r.cost_price != null ? <Cell label="قیمت خرید" value={toman(r.cost_price, false)} /> : <Cell label="مصرف‌کننده" value={r.old_price ? toman(r.old_price, false) : "—"} />}
                   <Cell label="فروش ۳۰ روز" value={num(r.sold_30d)} />
                 </div>
+                {canDeleteRow && <button type="button" onClick={(e) => { e.stopPropagation(); setDeleting(r); }} className="mt-2 flex items-center gap-1 text-xs text-danger"><Trash2 className="size-3.5" /> حذف کالا</button>}
               </Card>
             ))}
           </div>
         </>
       )}
       {sel && <ProductSheet row={sel} onClose={() => setSel(null)} />}
+      {deleting && <DeleteProductSheet id={deleting.id} name={deleting.name} onClose={() => setDeleting(null)} />}
     </div>
   );
 }

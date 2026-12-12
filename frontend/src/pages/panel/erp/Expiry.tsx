@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import DateInput from "../../../components/JalaliDate";
+import ExportButton from "../../../components/ExportSheet";
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, Segmented, Select, Sheet, Stat, useToast } from "../../../components/ui";
 import { api, fieldErrors } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
@@ -22,7 +23,7 @@ export default function Expiry() {
   const hasCost = !!d?.expired.some((l) => l.unit_cost != null);
   return (
     <div className="space-y-4">
-      <PageHeader title="تاریخ انقضا" subtitle="تاریخ انقضا را واحد خرید هنگام ثبت فاکتور خرید یا از دکمه‌ی «ثبت تاریخ انقضا» وارد می‌کند. مانده‌ی هر خرید برآورد می‌شود؛ پیش از انقضا تخفیف بدهید یا ضایعات را در انبار ثبت کنید." actions={canWrite ? <Button onClick={() => setManage(true)}><Pencil className="size-4" /> ثبت تاریخ انقضا</Button> : undefined} />
+      <PageHeader title="تاریخ انقضا" subtitle="تاریخ انقضا را واحد خرید هنگام ثبت فاکتور خرید یا از دکمه‌ی «ثبت تاریخ انقضا» وارد می‌کند. مانده‌ی هر خرید برآورد می‌شود؛ پیش از انقضا تخفیف بدهید یا ضایعات را در انبار ثبت کنید." actions={<div className="flex flex-wrap gap-2"><ExportButton items={[{ name: "expiry", label: "گزارش انقضا", hint: "کالاهای منقضی‌شده و نزدیک به انقضا با تاریخ و بچ" }]} />{canWrite && <Button onClick={() => setManage(true)}><Pencil className="size-4" /> ثبت تاریخ انقضا</Button>}</div>} />
       {manage && <ManageSheet onClose={() => setManage(false)} />}
       <Segmented value={days} onChange={setDays} options={[{ value: "30", label: "۳۰ روز" }, { value: "60", label: "۶۰ روز" }, { value: "120", label: "۱۲۰ روز" }]} />
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : d && (

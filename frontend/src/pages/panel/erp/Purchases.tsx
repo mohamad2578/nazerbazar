@@ -6,6 +6,7 @@ import { Badge, Button, Card, Empty, Field, Input, Loading, PageHeader, PriceInp
 import { api, fieldErrors, type Page } from "../../../lib/api";
 import { moneyCompact, printPurchaseInvoice, todayIso, toIntRial, type PurchaseData } from "../../../lib/erp";
 import { useAuth } from "../../../lib/auth";
+import ExportButton from "../../../components/ExportSheet";
 import { inUnits, unitOf } from "../../../lib/units";
 import { date, num, toman } from "../../../lib/format";
 
@@ -26,7 +27,11 @@ export default function Purchases() {
       <PageHeader
         title="خرید و تامین‌کنندگان"
         subtitle="با ثبت فاکتور خرید، موجودی انبار زیاد و قیمت تمام‌شده (میانگین موزون، با حمل و تخفیف) به‌روز می‌شود."
-        actions={canBuy && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>ثبت خرید جدید</Button>}
+        actions={<div className="flex flex-wrap gap-2"><ExportButton items={[
+          { name: "purchases", label: "فاکتورهای خرید", hint: "تاریخ، شماره، تامین‌کننده، جمع و پرداختی هر فاکتور", ranged: true },
+          { name: "purchase_items", label: "ریز اقلام خرید", hint: "هر کالای خریداری‌شده با برند، بچ، تاریخ تولید و انقضا", ranged: true },
+          { name: "suppliers", label: "تامین‌کنندگان و مانده‌ی بدهی" },
+        ]} />{canBuy && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>ثبت خرید جدید</Button>}</div>}
       />
       <div className="grid grid-cols-2 gap-3">
         <Stat label="تامین‌کنندگان" value={num(sup.data?.length ?? 0)} icon={<Truck className="size-4" />} />

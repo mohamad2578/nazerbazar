@@ -477,6 +477,22 @@ class StaffUnitTests(Base):
         for slot in set(got):
             self.assertLessEqual(got.count(slot), 1 if slot[1] == "09:00:00" else 2)
 
+    def test_purchasing_exports(self):
+        today = timezone.localdate()
+        self._buy()
+        pur, wh, sales = self.c(self.u["purchasing"]), self.c(self.u["warehouse"]), self.c(self.u["sales"])
+        for name in ("inventory", "purchases", "purchase_items", "suppliers", "movements", "expiry"):
+            r = pur.get(f"/api/erp/export/{name}/")
+            self.assertEqual(r.status_code, 200, name)
+            self.assertIn("text/csv", r["Content-Type"])
+        body = pur.get("/api/erp/export/purchase_items/").content.decode("utf-8")
+        self.assertIn(self.rice.name, body)
+        sup = pur.get("/api/erp/export/suppliers/").content.decode("utf-8")
+        self.assertIn("13000000", sup.replace(",", ""))                      # جمع خرید و مانده‌ی بدهی
+        self.assertEqual(wh.get("/api/erp/export/purchase_items/").status_code, 403)
+        self.assertEqual(wh.get("/api/erp/export/expiry/").status_code, 200)
+        self.assertEqual(sales.get("/api/erp/export/expiry/").status_code, 403)
+
     def test_order_tracking_events_actor_and_unpaid_search(self):
         self._windows()
         day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]

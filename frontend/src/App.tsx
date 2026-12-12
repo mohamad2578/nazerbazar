@@ -51,6 +51,7 @@ const ErpProducts = lazy(() => import("./pages/panel/erp/Products"));
 const ErpDelivery = lazy(() => import("./pages/panel/erp/DeliverySchedule"));
 const ErpTrack = lazy(() => import("./pages/panel/erp/OrderTrack"));
 const ErpReportCenter = lazy(() => import("./pages/panel/erp/ReportCenter"));
+const ErpData = lazy(() => import("./pages/panel/erp/DataExchange"));
 const ErpStaff = lazy(() => import("./pages/panel/erp/Staff"));
 const ErpFinanceReview = lazy(() => import("./pages/panel/erp/FinanceReview"));
 const ErpExpiry = lazy(() => import("./pages/panel/erp/Expiry"));
@@ -144,6 +145,7 @@ export default function App() {
           <Route path="erp/stocktake" element={<RequireAuth roles={["store"]}><ErpStocktake /></RequireAuth>} />
           <Route path="erp/workbench" element={<RequireAuth roles={["store"]}><ErpWorkbench /></RequireAuth>} />
           <Route path="erp/products" element={<RequireAuth roles={["store"]}><ErpProducts /></RequireAuth>} />
+          <Route path="erp/data" element={<RequireAuth roles={["store"]}><ErpData /></RequireAuth>} />
           <Route path="erp/report-center" element={<RequireAuth roles={["store"]}><ErpReportCenter /></RequireAuth>} />
           <Route path="erp/track" element={<RequireAuth roles={["store"]}><ErpTrack /></RequireAuth>} />
           <Route path="erp/delivery" element={<RequireAuth roles={["store"]}><ErpDelivery /></RequireAuth>} />

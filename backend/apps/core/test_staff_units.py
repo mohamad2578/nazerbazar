@@ -517,6 +517,68 @@ class StaffUnitTests(Base):
         self.assertEqual(pb["rows"][0]["name"], self.rice.name)
         self.assertEqual(clients["accounting"].get("/api/erp/report-center/supplier_balances/").status_code, 200)
 
+    def test_store_data_export_and_import(self):
+        import io
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import Workbook, load_workbook
+        from apps.shop.erp import StockMovement
+        from apps.shop.models import ShopProduct
+
+        self._buy()
+        mgr = self.c(self.owner)
+        self.assertEqual(self.c(self.u["purchasing"]).get("/api/erp/data/export/").status_code, 403)
+        r = mgr.get("/api/erp/data/export/")
+        self.assertEqual(r.status_code, 200)
+        wb = load_workbook(io.BytesIO(r.content))
+        for name in ("راهنما", "کالاها", "تامین‌کنندگان", "فاکتورهای خرید", "اقلام خرید", "حرکت انبار", "سفارش‌ها", "مشتریان", "کارکنان", "تنظیمات"):
+            self.assertIn(name, wb.sheetnames)
+        self.assertEqual(wb["کالاها"]["A2"].value, "برنج")
+        # قالب و ورود کالاها
+        self.assertEqual(mgr.get("/api/erp/data/template/products/").status_code, 200)
+
+        def xlsx(headers, rows, name="x.xlsx"):
+            w = Workbook(); ws = w.active; ws.append(headers)
+            for row in rows:
+                ws.append(row)
+            b = io.BytesIO(); w.save(b)
+            return SimpleUploadedFile(name, b.getvalue(), content_type="application/octet-stream")
+
+        from apps.shop.data_exchange import PRODUCT_COLS
+
+        rows = [["روغن ویژه", "لادن", "OIL-1", "B2", "عدد", 250000, 300000, 200000, 40, 5, "", ""],
+                ["برنج", "", "", "", "", 120000, "", "", "", "", "", ""]]          # دومی: کالای موجود (ویرایش قیمت)
+        dry = mgr.post("/api/erp/data/import/products/", {"file": xlsx(PRODUCT_COLS, rows)}, format="multipart")
+        self.assertEqual(dry.status_code, 200, dry.data)
+        self.assertTrue(dry.data["ok"])
+        self.assertEqual((dry.data["created"], dry.data["updated"]), (1, 1))
+        self.assertFalse(ShopProduct.objects.filter(sku="OIL-1").exists())              # بررسی، ذخیره نکرد
+        ok = mgr.post("/api/erp/data/import/products/", {"file": xlsx(PRODUCT_COLS, rows), "apply": "1"}, format="multipart")
+        self.assertTrue(ok.data["applied"], ok.data)
+        oil = ShopProduct.objects.get(sku="OIL-1")
+        self.assertEqual((oil.price, oil.old_price, oil.cost_price, oil.stock, oil.is_active), (2_500_000, 3_000_000, 2_000_000, 40, True))
+        self.assertTrue(StockMovement.objects.filter(product=oil, kind="opening", qty=40).exists())
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.price, 1_200_000)
+        self.assertEqual(self.rice.stock, 70)                                            # موجودی کالای موجود دست‌نخورده
+        # دوباره ورود = ویرایش، بدون کالای تکراری
+        again = mgr.post("/api/erp/data/import/products/", {"file": xlsx(PRODUCT_COLS, rows), "apply": "1"}, format="multipart")
+        self.assertEqual((again.data["created"], again.data["updated"]), (0, 2))
+        self.assertEqual(ShopProduct.objects.filter(sku="OIL-1").count(), 1)
+        # خطا: واحد نامعتبر و قیمت منفی؛ هیچ چیز ذخیره نمی‌شود
+        bad = mgr.post("/api/erp/data/import/products/", {"file": xlsx(PRODUCT_COLS, [["کالای بد", "", "BAD", "", "تن", -5, "", "", "", "", "", ""]]), "apply": "1"}, format="multipart")
+        self.assertFalse(bad.data["ok"])
+        self.assertTrue(bad.data["errors"])
+        self.assertFalse(ShopProduct.objects.filter(sku="BAD").exists())
+        # رفت‌وبرگشت: خروجی کالاها دوباره قابل ورود است
+        rt = SimpleUploadedFile("export.xlsx", r.content)
+        back = mgr.post("/api/erp/data/import/products/", {"file": rt}, format="multipart")
+        self.assertTrue(back.data["ok"], back.data)
+        # تامین‌کنندگان
+        sup = mgr.post("/api/erp/data/import/suppliers/", {"file": xlsx(["نام تامین‌کننده", "تلفن", "نشانی", "یادداشت"], [["شرکت تازه", "09120001111", "همدان", ""]]), "apply": "1"}, format="multipart")
+        self.assertEqual(sup.data["created"], 1, sup.data)
+        self.assertEqual(self.c(self.u["purchasing"]).post("/api/erp/data/import/suppliers/", {"file": xlsx(["نام تامین‌کننده"], [["x"]])}, format="multipart").status_code, 403)
+
     def test_purchasing_exports(self):
         today = timezone.localdate()
         self._buy()

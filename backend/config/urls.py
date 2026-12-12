@@ -27,7 +27,7 @@ from apps.market import price_api
 from apps.observatory import api as observatory
 from apps.orgs import api as orgs
 from apps.shop import api as shop
-from apps.shop import courier_api, delivery_api, erp_api, expiry_api, erp_insights_api as insights, order_api as orders, staff_api
+from apps.shop import courier_api, delivery_api, erp_api, expiry_api, report_api, erp_insights_api as insights, order_api as orders, staff_api
 
 router = DefaultRouter()
 router.register("slides", cms.SlideViewSet, basename="slide")
@@ -118,6 +118,8 @@ api = [
     path("erp/dashboard/", erp_api.dashboard_view),
     path("erp/reports/sales/", erp_api.sales_report_view),
     path("erp/export/<str:name>/", erp_api.export_csv),
+    path("erp/report-center/", report_api.report_list),
+    path("erp/report-center/<str:key>/", report_api.report_detail),
     path("erp/insights/export/<str:name>/", insights.export_insights),
     path("erp/customers/", insights.customers_list),
     path("erp/customers/winback/", insights.winback_list),

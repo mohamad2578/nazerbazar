@@ -1,0 +1,75 @@
+"""API مرکز گزارش‌ها: فهرست گزارش‌های مجاز، جدول هر گزارش، و خروجی اکسل (CSV)."""
+import csv
+from datetime import date, datetime
+
+from django.http import HttpResponse
+from django.utils import timezone
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from . import erp_reports, report_center, staff
+from .erp_api import _SafeWriter
+
+PREVIEW_ROWS = 500
+
+
+def _store_and_list(request):
+    store = staff.active_store(request.user)
+    allowed = report_center.visible(request.user, store)
+    if not allowed:
+        raise PermissionDenied("گزارش‌ها فقط برای مدیر فروشگاه و سرپرست هر واحد است.")
+    return store, allowed
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def report_list(request):
+    store, allowed = _store_and_list(request)
+    groups: dict[str, list] = {}
+    for r in allowed:
+        groups.setdefault(r.group, []).append({"key": r.key, "title": r.title, "desc": r.desc, "ranged": r.ranged})
+    return Response({"unit": staff.unit_of(request.user, store), "groups": [{"title": g, "reports": rs} for g, rs in groups.items()]})
+
+
+def _cell(v, typ):
+    if v is None:
+        return ""
+    if typ == "datetime" and isinstance(v, datetime):
+        return timezone.localtime(v).strftime("%Y-%m-%d %H:%M") if timezone.is_aware(v) else v.strftime("%Y-%m-%d %H:%M")
+    if isinstance(v, (date, datetime)):
+        return v.isoformat()
+    return v
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def report_detail(request, key):
+    store, allowed = _store_and_list(request)
+    rep = report_center.BY_KEY.get(key)
+    if not rep:
+        raise NotFound("گزارش یافت نشد.")
+    if rep not in allowed:
+        raise PermissionDenied("این گزارش مربوط به واحد دیگری است.")
+    start, end = erp_reports.parse_range(request.query_params)
+    try:
+        days = max(1, min(int(request.query_params.get("days", 60)), 365))
+    except ValueError:
+        days = 60
+    data = report_center.run(rep, request.user, store, start, end, days)
+    if request.query_params.get("download") == "csv":
+        out = HttpResponse(content_type="text/csv; charset=utf-8")
+        out["Content-Disposition"] = f'attachment; filename="{key}-{start}-{end}.csv"'
+        out.write("﻿")
+        w = _SafeWriter(csv.writer(out))
+        w.writerow([c["label"] for c in data["columns"]])
+        for r in data["rows"]:
+            w.writerow([_cell(r[c["key"]], c["type"]) for c in data["columns"]])
+        if data["totals"]:
+            w.writerow(["جمع"] + [data["totals"].get(c["key"], "") for c in data["columns"][1:]])
+        return out
+    data["count"] = len(data["rows"])
+    data["truncated"] = data["count"] > PREVIEW_ROWS
+    data["rows"] = data["rows"][:PREVIEW_ROWS]
+    return Response(data)

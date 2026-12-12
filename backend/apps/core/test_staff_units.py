@@ -477,6 +477,46 @@ class StaffUnitTests(Base):
         for slot in set(got):
             self.assertLessEqual(got.count(slot), 1 if slot[1] == "09:00:00" else 2)
 
+    def test_report_center_all_reports_by_role(self):
+        from apps.shop import report_center
+
+        self._buy()
+        # یک سفارش برای پر شدن گزارش‌های فروش
+        self._windows()
+        day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]
+        self._slot_order(day, "15:00")
+        clients = {"manager": self.c(self.owner), **{k: self.c(v) for k, v in self.u.items()}}
+        expect = {"manager": {r.key for r in report_center.REPORTS}}
+        for unit in self.u:
+            expect[unit] = {r.key for r in report_center.REPORTS if unit in r.units}
+        for who, cl in clients.items():
+            lst = cl.get("/api/erp/report-center/")
+            self.assertEqual(lst.status_code, 200, who)
+            got = {r["key"] for g in lst.data["groups"] for r in g["reports"]}
+            self.assertEqual(got, expect[who], who)
+            for key in got:
+                r = cl.get(f"/api/erp/report-center/{key}/")
+                self.assertEqual(r.status_code, 200, (who, key, getattr(r, "data", "")))
+                self.assertTrue(r.data["columns"], (who, key))
+                keys = {c["key"] for c in r.data["columns"]}
+                if who == "warehouse":                         # انبار هیچ مبلغی نمی‌بیند
+                    self.assertFalse([c for c in r.data["columns"] if c["sens"]], (who, key))
+                if who == "sales":                             # فروش قیمت خرید/سود نمی‌بیند
+                    self.assertFalse([c for c in r.data["columns"] if c["sens"] == "cost"], (who, key))
+                csvr = cl.get(f"/api/erp/report-center/{key}/", {"download": "csv"})
+                self.assertEqual(csvr.status_code, 200, (who, key))
+                self.assertIn("text/csv", csvr["Content-Type"])
+            # گزارش واحد دیگر ممنوع
+            other = next(iter(set(report_center.BY_KEY) - got), None)
+            if other:
+                self.assertEqual(cl.get(f"/api/erp/report-center/{other}/").status_code, 403, (who, other))
+        # کارمند عادی و خریدار گزارشی ندارند
+        self.assertEqual(self.c(self.wh_emp).get("/api/erp/report-center/").status_code, 403)
+        self.assertEqual(self.client_for(self.buyer).get("/api/erp/report-center/").status_code, 403)
+        pb = clients["purchasing"].get("/api/erp/report-center/purchase_by_product/").data
+        self.assertEqual(pb["rows"][0]["name"], self.rice.name)
+        self.assertEqual(clients["accounting"].get("/api/erp/report-center/supplier_balances/").status_code, 200)
+
     def test_purchasing_exports(self):
         today = timezone.localdate()
         self._buy()

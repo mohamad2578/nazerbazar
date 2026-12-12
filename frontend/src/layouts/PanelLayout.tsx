@@ -59,6 +59,7 @@ export const NAV: Item[] = [
   { to: "/panel/erp/invoices", label: "فاکتورهای فروش", icon: FileSpreadsheet, units: ["sales", "accounting"], roles: ["store"], featured: true },
   { to: "/panel/erp/finance-review", label: "بررسی مالی فاکتورها", icon: ShieldCheck, roles: ["store"], featured: true, units: ["accounting"] },
   { to: "/panel/erp/expiry", label: "تاریخ انقضا", icon: CalendarClock, roles: ["store"], featured: true, units: ["purchasing", "warehouse", "accounting"] },
+  { to: "/panel/erp/report-center", label: "گزارش‌ها و خروجی", short: "گزارش‌ها", icon: BarChart3, roles: ["store"], featured: true, units: ["sales", "purchasing", "warehouse", "accounting"] },
   { to: "/panel/erp/track", label: "پیگیری سفارش", short: "پیگیری", icon: Search, roles: ["store"], featured: true, units: ["sales", "accounting"], mobile: true },
   { to: "/panel/erp/delivery", label: "زمان‌بندی ارسال", short: "ارسال", icon: CalendarClock, roles: ["store"], featured: true, units: ["sales", "warehouse"] },
   { to: "/panel/erp/staff", label: "واحدها و کارکنان", icon: UsersRound, roles: ["store"], featured: true, units: ALL_UNITS },

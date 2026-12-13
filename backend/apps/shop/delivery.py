@@ -54,8 +54,36 @@ def _settings(store):
     return inventory.get_settings(store)
 
 
+def is_open(fin, now) -> bool:
+    """آیا فروشگاه همین الان (طبق ساعت فعالیت) باز است؟ بدون ساعت تعریف‌شده همیشه باز است."""
+    t = now.time()
+    if fin.open_time and fin.close_time:
+        return fin.open_time <= t < fin.close_time if fin.open_time < fin.close_time else (t >= fin.open_time or t < fin.close_time)
+    if fin.close_time:
+        return t < fin.close_time
+    if fin.open_time:
+        return t >= fin.open_time
+    return True
+
+
+def in_hours(fin, start: time_cls, end: time_cls) -> bool:
+    """آیا بازه‌ی ارسال کاملاً داخل ساعت فعالیت فروشگاه است؟ (بدون ساعت تعریف‌شده، همه‌ی بازه‌ها مجازند.)"""
+    if fin.open_time and start < fin.open_time:
+        return False
+    if fin.close_time and end > fin.close_time:
+        return False
+    return True
+
+
+def asap_now(store, now=None) -> bool:
+    """فروشگاه باز است و تنظیم «ارسال در ساعت فعالیت» روی «ارسال فوری» است؛ پس سفارش بازه‌ی مشخص نمی‌گیرد."""
+    now = now or timezone.localtime()
+    fin = _settings(store)
+    return fin.open_delivery == "asap" and bool(fin.open_time and fin.close_time) and is_open(fin, now)      # بدون ساعت فعالیت، «باز بودن» معنا ندارد
+
+
 def slots(store, now=None) -> list[dict]:
-    """روزهای قابل انتخاب مشتری با بازه‌ها و ظرفیت باقی‌مانده."""
+    """روزهای قابل انتخاب مشتری با بازه‌ها و ظرفیت باقی‌مانده (فقط بازه‌های داخل ساعت فعالیت)."""
     now = now or timezone.localtime()
     fin = _settings(store)
     lead = timedelta(minutes=fin.slot_lead_minutes)
@@ -68,7 +96,7 @@ def slots(store, now=None) -> list[dict]:
             continue
         rows = []
         for w in windows:
-            if w.weekday != d.weekday():
+            if w.weekday != d.weekday() or not in_hours(fin, w.start, w.end):
                 continue
             begin = timezone.make_aware(datetime.combine(d, w.start))
             if begin < now + lead:
@@ -90,6 +118,8 @@ def auto_pick(store, now=None) -> tuple[date_cls, time_cls, time_cls] | None:
     چون هر بازه ظرفیت مشخص دارد، «۲۰ سفارش اول در بازه‌ی اول، ۲۰ سفارش بعدی در بازه‌ی دوم…» خودبه‌خود برقرار است."""
     now = now or timezone.localtime()
     fin = _settings(store)
+    if asap_now(store, now):
+        return None
     today = now.date().isoformat()
     for day in slots(store, now):
         if day["date"] == today and _after_close(fin, now):
@@ -105,25 +135,23 @@ def info(store, now=None) -> dict:
     now = now or timezone.localtime()
     fin = _settings(store)
     t = lambda v: v.strftime("%H:%M") if v else None
-    is_open = True
-    if fin.open_time and fin.close_time:
-        is_open = fin.open_time <= now.time() < fin.close_time if fin.open_time < fin.close_time else (now.time() >= fin.open_time or now.time() < fin.close_time)
-    elif fin.close_time:
-        is_open = not _after_close(fin, now)
-    elif fin.open_time:
-        is_open = now.time() >= fin.open_time
+    opened = is_open(fin, now)
+    asap = enabled(store) and asap_now(store, now)
     preview = None
-    if enabled(store) and fin.slot_mode == "auto":
+    if enabled(store) and fin.slot_mode == "auto" and not asap:
         p = auto_pick(store, now)
         if p:
             preview = {"date": p[0].isoformat(), "start": t(p[1]), "end": t(p[2])}
-    return {"open_time": t(fin.open_time), "close_time": t(fin.close_time), "is_open": is_open, "mode": fin.slot_mode, "preview": preview,
+    return {"open_time": t(fin.open_time), "close_time": t(fin.close_time), "is_open": opened, "mode": fin.slot_mode, "preview": preview,
+            "asap": asap, "asap_minutes": fin.asap_minutes, "open_delivery": fin.open_delivery,
             "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over}
 
 
 def claim(store, date_value, start_value) -> tuple[date_cls, time_cls, time_cls]:
     """بازه‌ی انتخاب‌شده‌ی مشتری را اعتبارسنجی می‌کند (باید داخل تراکنش و بعد از قفل ردیف تنظیمات صدا زده شود).
     در شیوه‌ی خودکار، انتخاب مشتری نادیده گرفته و اولین بازه‌ی دارای ظرفیت داده می‌شود."""
+    if asap_now(store) and (_settings(store).slot_mode == "auto" or not (parse_date(date_value) and parse_time(start_value))):
+        return None, None, None                 # فروشگاه باز است و ارسال فوری: بدون بازه‌ی مشخص
     if _settings(store).slot_mode == "auto":
         picked = auto_pick(store)
         if not picked:

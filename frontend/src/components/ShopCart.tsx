@@ -27,6 +27,7 @@ export type Slot = { date: string; start: string };
 type SlotData = {
   enabled: boolean; days: SlotDay[]; open_time?: string | null; close_time?: string | null; is_open?: boolean; mode?: "choose" | "auto";
   preview?: { date: string; start: string; end: string } | null; delivery_fee?: number; free_delivery_over?: number | null;
+  asap?: boolean; asap_minutes?: number;
 };
 const useSlotData = (storeId: number, enabled = true) =>
   useQuery({ queryKey: ["delivery-slots", storeId], queryFn: () => api.get<SlotData>(`/public/stores/${storeId}/delivery-slots/`), refetchInterval: 60_000, enabled });
@@ -51,6 +52,22 @@ function SlotPicker({ storeId, value, onChange, error }: { storeId: number; valu
   if (!q.data.enabled) {
     return closed ? <p className="rounded-xl bg-warn-soft p-2.5 text-xs leading-6 text-warn sm:col-span-2">فروشگاه اکنون بسته است (ساعت فعالیت {hours}). سفارش شما ثبت می‌شود و پس از شروع کار فروشگاه پردازش می‌شود.</p> : null;
   }
+  const asap = !!q.data.asap;
+  const asapCard = (
+    <button type="button" onClick={() => onChange(null)} className={cx("mb-2 w-full rounded-xl border p-3 text-right text-sm leading-7", !value ? "border-brand bg-brand-soft text-brand" : "border-line")}>
+      <b>ارسال فوری</b> — فروشگاه اکنون باز است و سفارش شما حدود {num(q.data.asap_minutes ?? 60)} دقیقه‌ی دیگر با پیک ارسال می‌شود.
+    </button>
+  );
+  if (asap && q.data.mode === "auto") {
+    return (
+      <div className="sm:col-span-2">
+        <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><CalendarClock className="size-4" /> زمان تحویل</div>
+        <div className="rounded-xl border border-brand/40 bg-brand-soft p-3 text-sm leading-7 text-brand">
+          <b>ارسال فوری:</b> فروشگاه اکنون باز است و سفارش شما حدود {num(q.data.asap_minutes ?? 60)} دقیقه‌ی دیگر با پیک ارسال می‌شود.
+        </div>
+      </div>
+    );
+  }
   if (q.data.mode === "auto") {
     const p = q.data.preview;
     return (
@@ -72,8 +89,10 @@ function SlotPicker({ storeId, value, onChange, error }: { storeId: number; valu
     <div className="sm:col-span-2">
       {closed && <p className="mb-2 rounded-xl bg-warn-soft p-2.5 text-xs leading-6 text-warn">فروشگاه اکنون بسته است (ساعت فعالیت {hours}). بازه‌ی تحویل را انتخاب کنید؛ سفارش شما در همان زمان تحویل داده می‌شود.</p>}
       <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium"><CalendarClock className="size-4" /> زمان تحویل</div>
+      {asap && asapCard}
+      {asap && !!days.length && <p className="mb-1.5 text-xs text-muted">یا یک بازه‌ی مشخص را انتخاب کنید:</p>}
       {value && <p className="mb-2 rounded-xl bg-brand-soft p-2 text-xs leading-6 text-brand">زمان تحویل بسته‌ی شما {slotSentence({ date: value.date, start: value.start, end: cur?.slots.find((s) => s.start === value.start)?.end ?? "" })} خواهد بود.</p>}
-      {!days.length ? <p className="rounded-xl bg-danger-soft p-2.5 text-xs leading-6 text-danger">در حال حاضر بازه‌ی تحویلی باز نیست؛ بعداً دوباره تلاش کنید.</p> : (
+      {!days.length ? (asap ? null : <p className="rounded-xl bg-danger-soft p-2.5 text-xs leading-6 text-danger">در حال حاضر بازه‌ی تحویلی باز نیست؛ بعداً دوباره تلاش کنید.</p>) : (
         <>
           <div className="flex gap-2 overflow-x-auto pb-1">
             {days.map((d) => (
@@ -176,7 +195,7 @@ export default function ShopCart({
   const err = fieldErrors(m.error);
   const needAddress = f.delivery === "delivery" && (!addressId || (!!featured && !address?.lat));
   const autoMode = slotData?.mode === "auto";
-  const needSlot = !!featured && !!slotsOn && f.delivery === "delivery" && (autoMode ? !slotData?.preview : !slot);
+  const needSlot = !!featured && !!slotsOn && f.delivery === "delivery" && (slotData?.asap ? false : autoMode ? !slotData?.preview : !slot);
   const feeBase = slotData?.delivery_fee ?? 0;
   const freeOver = slotData?.free_delivery_over ?? null;
   const shipFee = featured && f.delivery === "delivery" && feeBase > 0 && (freeOver == null || total < freeOver) ? feeBase : 0;

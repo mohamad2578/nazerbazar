@@ -11,11 +11,11 @@ import { ORDER_TONE, slotText, type OrderT } from "../../../lib/orders";
 import { unitOf } from "../../../lib/units";
 import { OrderSheet } from "../Orders";
 
-type Win = { weekday: number; start: string; end: string; capacity: number; is_active: boolean };
+type Win = { weekday: number; start: string; end: string; capacity: number; is_active: boolean; outside_hours?: boolean };
 type Brief = { id: number; code: string; customer_name: string; customer_phone: string; items: number | null; total: number | null; payment: string; paid: boolean | null; note: string; status: string; status_display: string; address: string; delivery_date: string | null; delivery_start: string | null; delivery_end: string | null; schedule_note: string };
 type Overview = {
   enabled: boolean; can_manage: boolean;
-  config: { lead_minutes: number; days_ahead: number; open_time: string; close_time: string; slot_mode: "choose" | "auto"; delivery_fee: number; free_delivery_over: number | null; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
+  config: { lead_minutes: number; days_ahead: number; open_time: string; close_time: string; slot_mode: "choose" | "auto"; open_delivery: "asap" | "slots"; asap_minutes: number; delivery_fee: number; free_delivery_over: number | null; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
   board: ({ unscheduled: Brief[]; overdue: Brief[] } & Partial<{ date: string; weekday: string; closed: boolean; closed_note: string; total: number; slots: { start: string; end: string; capacity: number | null; custom: boolean; orders: Brief[] }[] }>)[];
 };
 // ترتیب نمایش هفته‌ی ایرانی: شنبه تا جمعه (weekday پایتون: دوشنبه=۰ … یکشنبه=۶)
@@ -213,6 +213,8 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
   const [hasHours, setHasHours] = useState(!!o.config.open_time);
   const [openT, setOpenT] = useState(o.config.open_time || "08:00"); const [closeT, setCloseT] = useState(o.config.close_time || "20:00");
   const [mode, setMode] = useState(o.config.slot_mode);
+  const [openDel, setOpenDel] = useState<"asap" | "slots">(o.config.open_delivery ?? "asap");
+  const [asapMin, setAsapMin] = useState(String(o.config.asap_minutes ?? 60));
   const [fee, setFee] = useState(o.config.delivery_fee ? String(toToman(o.config.delivery_fee)) : "");
   const [freeOver, setFreeOver] = useState(o.config.free_delivery_over ? String(toToman(o.config.free_delivery_over)) : "");
   const [cDate, setCDate] = useState(""); const [cNote, setCNote] = useState("");
@@ -228,7 +230,7 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
   const save = useMutation({
     mutationFn: () => api.put("/erp/delivery/config/", {
       lead_minutes: Number(lead), days_ahead: Number(ahead), windows: wins, slot_mode: mode,
-      open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "",
+      open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "", open_delivery: openDel, asap_minutes: Number(asapMin) || 60,
       delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null,
     }),
     onSuccess: () => { toast("تنظیمات ارسال ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
@@ -261,7 +263,16 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
         <div className="text-sm font-semibold">ساعت فعالیت فروشگاه</div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={hasHours} onChange={(e) => setHasHours(e.target.checked)} /> ساعت کاری مشخص دارد</label>
         {hasHours && <div className="flex items-center gap-2 text-sm">از <TimeSelect value={openT} onChange={setOpenT} className="w-28" /> تا <TimeSelect value={closeT} onChange={setCloseT} className="w-28" /></div>}
-        <p className="text-xs text-muted">سفارشی که بعد از پایان ساعت فعالیت ثبت شود، به مشتری اعلام می‌شود که فروشگاه بسته است و زمان تحویلش کی خواهد بود؛ در حالت خودکار از روز بعد حساب می‌شود.</p>
+        <p className="text-xs text-muted">سفارشی که بعد از پایان ساعت فعالیت ثبت شود، به مشتری اعلام می‌شود که فروشگاه بسته است و زمان تحویلش کی خواهد بود؛ در حالت خودکار از روز بعد حساب می‌شود. بازه‌های ارسال باید داخل ساعت فعالیت باشند.</p>
+        {hasHours && (
+          <div className="space-y-1.5 border-t border-line pt-2">
+            <div className="text-sm font-medium">سفارش وسط ساعت کاری</div>
+            {([["asap", "ارسال فوری (بدون بازه‌ی مشخص)"], ["slots", "بازه‌ی مشخص همان روز"]] as const).map(([v, l]) => (
+              <label key={v} className="flex items-center gap-2 text-sm"><input type="radio" name="opendel2" className="size-4" checked={openDel === v} onChange={() => setOpenDel(v)} /> {l}</label>
+            ))}
+            {openDel === "asap" && <div className="flex items-center gap-2 text-sm">زمان تقریبی: <Input type="number" min={5} max={1440} value={asapMin} onChange={(e) => setAsapMin(e.target.value)} dir="ltr" className="w-24 text-left" /> دقیقه</div>}
+          </div>
+        )}
       </div>
       <div className="mb-3 space-y-2 rounded-xl border border-line p-3">
         <div className="text-sm font-semibold">شیوه‌ی تعیین زمان تحویل</div>
@@ -332,7 +343,9 @@ function HoursSummary({ c }: { c: Overview["config"] }) {
   return (
     <Card className="flex flex-wrap items-center gap-x-5 gap-y-1 p-3 text-sm">
       <span>ساعت فعالیت: <b>{c.open_time ? `${fa(c.open_time)} تا ${fa(c.close_time)}` : "تعیین نشده"}</b></span>
-      <span>زمان تحویل: <b>{c.slot_mode === "auto" ? "خودکار بر اساس ترتیب سفارش" : "انتخاب مشتری"}</b></span>
+      <span>زمان تحویل بعد از ساعت کار: <b>{c.slot_mode === "auto" ? "خودکار بر اساس ترتیب سفارش" : "انتخاب مشتری"}</b></span>
+      {c.open_time && <span>در ساعت کار: <b>{c.open_delivery === "slots" ? "بازه‌ی مشخص" : `ارسال فوری (حدود ${num(c.asap_minutes)} دقیقه)`}</b></span>}
+      {c.windows.some((w) => w.is_active && w.outside_hours) && <span className="w-full rounded-lg bg-warn-soft p-2 text-xs leading-6 text-warn">بعضی بازه‌ها بیرون از ساعت فعالیت‌اند و به مشتری نشان داده نمی‌شوند. از «تنظیم زمان تحویل» اصلاحشان کنید.</span>}
       <span>هزینه ارسال: <b>{c.delivery_fee ? toman(c.delivery_fee) : "رایگان"}</b>{c.delivery_fee > 0 && c.free_delivery_over ? <> · رایگان بالای <b>{toman(c.free_delivery_over)}</b></> : null}</span>
     </Card>
   );
@@ -358,17 +371,21 @@ function SimpleSetup({ o, onClose, onAdvanced }: { o: Overview; onClose: () => v
   const [hasHours, setHasHours] = useState(!!c.open_time);
   const [openT, setOpenT] = useState(c.open_time || "08:00"); const [closeT, setCloseT] = useState(c.close_time || "16:00");
   const [mode, setMode] = useState<"choose" | "auto">(wins.length ? c.slot_mode : "auto");
+  const [openDel, setOpenDel] = useState<"asap" | "slots">(c.open_delivery ?? "asap");
+  const [asapMin, setAsapMin] = useState(String(c.asap_minutes ?? 60));
   const [fee, setFee] = useState(c.delivery_fee ? String(toToman(c.delivery_fee)) : "");
   const [freeOver, setFreeOver] = useState(c.free_delivery_over ? String(toToman(c.free_delivery_over)) : "");
   const setBand = (i: number, p: Partial<Band>) => setBands(bands.map((b, j) => (j === i ? { ...b, ...p } : b)));
   const addBand = () => { const last = bands[bands.length - 1]; const st = last ? last.end : "10:00"; setBands([...bands, { start: st, end: addMin(st, 120), capacity: last?.capacity ?? 20 }]); };
   const badBand = bands.some((b) => !b.start || !b.end || b.end <= b.start);
   const noBand = uniform && (!bands.length || !days.length);
+  // بازه‌ی ارسال باید کاملاً داخل ساعت فعالیت باشد؛ وگرنه مشتری بازه‌ای می‌گیرد که فروشگاه در آن بسته است
+  const outside = hasHours && (uniform ? bands : wins.filter((w) => w.is_active)).some((b) => b.start < openT || b.end > closeT);
 
   const save = useMutation({
     mutationFn: () => api.put("/erp/delivery/config/", {
       lead_minutes: c.lead_minutes, days_ahead: Math.max(c.days_ahead, 3), slot_mode: mode,
-      open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "",
+      open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "", open_delivery: openDel, asap_minutes: Number(asapMin) || 60,
       delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null,
       windows: uniform ? days.flatMap((d) => bands.map((b) => ({ weekday: d, ...b, is_active: true }))) : wins,
     }),
@@ -386,12 +403,26 @@ function SimpleSetup({ o, onClose, onAdvanced }: { o: Overview; onClose: () => v
   );
   return (
     <Sheet open onClose={onClose} title="تنظیم زمان تحویل و هزینه ارسال" wide
-      footer={<Button className="w-full" loading={save.isPending} disabled={badBand || noBand || (hasHours && openT >= closeT)} onClick={() => save.mutate()}>ذخیره</Button>}>
+      footer={<Button className="w-full" loading={save.isPending} disabled={badBand || noBand || outside || (hasHours && openT >= closeT)} onClick={() => save.mutate()}>ذخیره</Button>}>
       <div className="space-y-3">
         <Step n={1} title="فروشگاه از چه ساعتی تا چه ساعتی سفارش‌ها را می‌گیرد؟">
           <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={hasHours} onChange={(e) => setHasHours(e.target.checked)} /> ساعت کاری مشخصی دارم</label>
           {hasHours && <div className="flex flex-wrap items-center gap-2 text-sm">از ساعت <TimeSelect value={openT} onChange={setOpenT} className="w-28" /> تا ساعت <TimeSelect value={closeT} onChange={setCloseT} className="w-28" /></div>}
           <p className="mt-2 text-xs leading-6 text-muted">سفارشی که بعد از ساعت پایان ثبت شود، از فردا حساب می‌شود و به مشتری گفته می‌شود فروشگاه بسته است.</p>
+          {outside && <p className="mt-2 rounded-xl bg-danger-soft p-2.5 text-xs leading-6 text-danger">بعضی از بازه‌های ارسال (مرحله‌ی بعد) بیرون از ساعت فعالیت‌اند. ساعت فعالیت را گسترده‌تر کنید یا بازه‌ها را اصلاح کنید.</p>}
+          {hasHours && (
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="mb-2 text-sm font-medium">سفارشی که وسط ساعت کاری ثبت می‌شود چطور ارسال شود؟</div>
+              {([["asap", "ارسال فوری (پیشنهادی)", "بدون بازه‌ی مشخص؛ پیک در اسرع وقت می‌برد."], ["slots", "بازه‌ی مشخص همان روز", "مثل بعد از ساعت کاری، یکی از بازه‌های تعریف‌شده به سفارش داده می‌شود."]] as const).map(([v, t, h]) => (
+                <label key={v} className={cx("mb-2 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3", openDel === v ? "border-brand bg-brand-soft/50" : "border-line")}>
+                  <input type="radio" name="opendel" className="mt-1 size-4" checked={openDel === v} onChange={() => setOpenDel(v)} />
+                  <span><b className="text-sm">{t}</b><span className="block text-xs leading-6 text-muted">{h}</span></span>
+                </label>
+              ))}
+              {openDel === "asap" && <Field label="زمان تقریبی ارسال فوری (دقیقه)" hint="به مشتری نمایش داده می‌شود"><Input type="number" min={5} max={1440} value={asapMin} onChange={(e) => setAsapMin(e.target.value)} dir="ltr" className="text-left" /></Field>}
+              <p className="text-xs leading-6 text-muted">بعد از ساعت پایان، سفارش‌ها همیشه بازه‌ی روز کاری بعد را می‌گیرند.</p>
+            </div>
+          )}
         </Step>
 
         <Step n={2} title="در چه روزهایی ارسال دارید؟">

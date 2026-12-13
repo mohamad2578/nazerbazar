@@ -43,6 +43,10 @@ class StoreSettings(TimeStamped):
     close_time = models.TimeField("پایان ساعت فعالیت", null=True, blank=True)
     slot_mode = models.CharField("شیوه تعیین زمان تحویل", max_length=8, default="choose",
                                  choices=[("choose", "مشتری انتخاب می‌کند"), ("auto", "خودکار بر اساس ترتیب سفارش")])
+    # وقتی فروشگاه «باز» است (داخل ساعت فعالیت): ارسال فوری بدون بازه‌ی مشخص، یا همان بازه‌های روز. بعد از ساعت پایان همیشه بازه‌ی روز کاری بعد است.
+    open_delivery = models.CharField("ارسال در ساعت فعالیت", max_length=8, default="asap",
+                                     choices=[("asap", "ارسال فوری (در اسرع وقت)"), ("slots", "بازه‌های مشخص همان روز")])
+    asap_minutes = models.PositiveSmallIntegerField("زمان تقریبی ارسال فوری (دقیقه)", default=60)
 
     class Meta:
         verbose_name = "تنظیمات مالی فروشگاه"

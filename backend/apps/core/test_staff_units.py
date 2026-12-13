@@ -444,14 +444,14 @@ class StaffUnitTests(Base):
     def test_auto_slot_mode_hours_and_fee_settings(self):
         from datetime import datetime
 
-        r = self._windows(slot_mode="auto", open_time="08:00", close_time="20:00", delivery_fee=300_000, free_delivery_over=5_000_000)
+        r = self._windows(slot_mode="auto", open_time="08:00", close_time="20:00", delivery_fee=300_000, free_delivery_over=5_000_000, open_delivery="slots")
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual((r.data["slot_mode"], r.data["open_time"], r.data["delivery_fee"], r.data["free_delivery_over"]), ("auto", "08:00", 300_000, 5_000_000))
         # فقط سرپرست فروش/مدیر؛ ساعت ناقص یا برعکس رد می‌شود
         bad = self._windows(open_time="20:00", close_time="08:00")
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(self._windows(open_time="08:00").status_code, 400)
-        self._windows(slot_mode="auto", open_time="08:00", close_time="20:00", delivery_fee=300_000, free_delivery_over=5_000_000)
+        self._windows(slot_mode="auto", open_time="08:00", close_time="20:00", delivery_fee=300_000, free_delivery_over=5_000_000, open_delivery="slots")
         info = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data
         self.assertEqual((info["mode"], info["delivery_fee"], info["free_delivery_over"], info["close_time"]), ("auto", 300_000, 5_000_000, "20:00"))
         self.assertIsNotNone(info["preview"])
@@ -476,6 +476,45 @@ class StaffUnitTests(Base):
         self.assertEqual(got, sorted(got))
         for slot in set(got):
             self.assertLessEqual(got.count(slot), 1 if slot[1] == "09:00:00" else 2)
+
+    def test_slots_stay_inside_hours_and_open_store_ships_asap(self):
+        from datetime import datetime
+
+        from apps.shop import delivery
+
+        # بازه‌ی ۱۵ تا ۱۷ بیرون از ساعت ۸ تا ۱۶ است: ذخیره نمی‌شود و پیام روشن می‌دهد
+        bad = self._windows(open_time="08:00", close_time="16:00")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("بیرون از ساعت فعالیت", str(bad.data))
+        # با ساعت گسترده‌تر ذخیره می‌شود؛ بعداً ساعت جمع شود، بازه‌ی بیرونی دیگر به مشتری پیشنهاد نمی‌شود
+        self.assertEqual(self._windows(open_time="08:00", close_time="18:00", open_delivery="asap", asap_minutes=45).status_code, 200)
+        from apps.shop.erp import StoreSettings
+        StoreSettings.objects.filter(store=self.fs).update(close_time="12:00")
+        tz = timezone.get_current_timezone()
+        early = timezone.make_aware(datetime(2030, 1, 2, 6, 0), tz)          # قبل از بازشدن
+        noon = timezone.make_aware(datetime(2030, 1, 2, 10, 0), tz)           # فروشگاه باز
+        night = timezone.make_aware(datetime(2030, 1, 2, 13, 0), tz)          # بسته
+        self.assertTrue(all(s["start"] == "09:00" for d in delivery.slots(self.fs, early) for s in d["slots"]))
+        self.assertFalse(delivery.asap_now(self.fs, early))
+        self.assertEqual(delivery.auto_pick(self.fs, early)[1].strftime("%H:%M"), "09:00")
+        # باز + ارسال فوری: بدون بازه‌ی مشخص (حتی اگر مشتری چیزی بفرستد، در حالت خودکار نادیده است)
+        self.assertTrue(delivery.asap_now(self.fs, noon))
+        self.assertIsNone(delivery.auto_pick(self.fs, noon))
+        info = delivery.info(self.fs, noon)
+        self.assertEqual((info["asap"], info["asap_minutes"], info["preview"]), (True, 45, None))
+        # بسته: از فردا صبح
+        self.assertFalse(delivery.asap_now(self.fs, night))
+        self.assertEqual(delivery.auto_pick(self.fs, night)[0].isoformat(), "2030-01-03")
+        self.assertFalse(delivery.info(self.fs, night)["asap"])
+        # انتخاب «بازه‌های همان روز» در ساعت فعالیت: ارسال فوری خاموش
+        StoreSettings.objects.filter(store=self.fs).update(open_delivery="slots")
+        self.assertFalse(delivery.asap_now(self.fs, noon))
+        self.assertEqual(delivery.auto_pick(self.fs, noon)[0].isoformat(), "2030-01-03")       # امروز بازه‌ی داخل ساعت کاری نمانده
+        # بدون ساعت فعالیت، «باز بودن» معنا ندارد و ارسال فوری هیچ‌وقت فعال نمی‌شود
+        StoreSettings.objects.filter(store=self.fs).update(open_delivery="asap", open_time=None, close_time=None)
+        self.assertFalse(delivery.asap_now(self.fs, noon))
+        # ساعت فعالیت با گزینه‌ی نامعتبر
+        self.assertEqual(self._windows(open_delivery="x").status_code, 400)
 
     def test_report_center_all_reports_by_role(self):
         from apps.shop import report_center

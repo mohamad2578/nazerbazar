@@ -22,8 +22,10 @@ def _config(store) -> dict:
         "lead_minutes": fin.slot_lead_minutes, "days_ahead": fin.slot_days_ahead,
         "open_time": fin.open_time.strftime("%H:%M") if fin.open_time else "", "close_time": fin.close_time.strftime("%H:%M") if fin.close_time else "",
         "slot_mode": fin.slot_mode, "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over,
+        "open_delivery": fin.open_delivery, "asap_minutes": fin.asap_minutes,
         "windows": [{"id": w.pk, "weekday": w.weekday, "start": w.start.strftime("%H:%M"), "end": w.end.strftime("%H:%M"),
-                     "capacity": w.capacity, "is_active": w.is_active} for w in DeliveryWindow.objects.filter(store=store)],
+                     "capacity": w.capacity, "is_active": w.is_active, "outside_hours": not delivery.in_hours(fin, w.start, w.end)}
+                    for w in DeliveryWindow.objects.filter(store=store)],
         "closures": [{"id": c.pk, "date": c.date.isoformat(), "note": c.note} for c in DeliveryClosure.objects.filter(store=store)],
         "weekdays": delivery.WEEKDAY_FA,
     }
@@ -78,6 +80,24 @@ def schedule_config(request):
     mode = d.get("slot_mode", "choose")
     if mode not in ("choose", "auto"):
         raise ValidationError({"slot_mode": "شیوه‌ی زمان‌بندی نامعتبر است."})
+    open_delivery = d.get("open_delivery", "asap")
+    if open_delivery not in ("asap", "slots"):
+        raise ValidationError({"open_delivery": "شیوه‌ی ارسال در ساعت فعالیت نامعتبر است."})
+    try:
+        asap_min = int(d.get("asap_minutes") or 60)
+    except (TypeError, ValueError):
+        raise ValidationError({"asap_minutes": "عدد نامعتبر است."})
+    if not 5 <= asap_min <= 1440:
+        raise ValidationError({"asap_minutes": "زمان تقریبی ارسال فوری بین ۵ دقیقه تا ۲۴ ساعت باشد."})
+    # هر بازه‌ی ارسال باید داخل ساعت فعالیت فروشگاه باشد؛ وگرنه به مشتری بازه‌ای می‌دهیم که فروشگاه در آن بسته است
+    if opens and closes:
+        probe = type("H", (), {"open_time": opens, "close_time": closes})()
+        bad = [w for w in clean if w.is_active and not delivery.in_hours(probe, w.start, w.end)]
+        if bad:
+            w = bad[0]
+            raise ValidationError({"windows": f"بازه‌ی {delivery.WEEKDAY_FA[w.weekday]} {w.start:%H:%M} تا {w.end:%H:%M} بیرون از ساعت فعالیت فروشگاه "
+                                              f"({opens:%H:%M} تا {closes:%H:%M}) است" + (f" (و {len(bad) - 1} بازه‌ی دیگر)" if len(bad) > 1 else "") +
+                                              ". بازه را اصلاح کنید یا ساعت فعالیت را گسترده‌تر بگذارید."})
     try:
         fee = int(d.get("delivery_fee") or 0)
         free_over = int(d["free_delivery_over"]) if d.get("free_delivery_over") not in (None, "", 0, "0") else None
@@ -89,8 +109,9 @@ def schedule_config(request):
         fin = inventory.get_settings(store)
         fin.slot_lead_minutes, fin.slot_days_ahead = lead, ahead
         fin.open_time, fin.close_time, fin.slot_mode = opens, closes, mode
+        fin.open_delivery, fin.asap_minutes = open_delivery, asap_min
         fin.delivery_fee, fin.free_delivery_over = fee, free_over
-        fin.save(update_fields=["slot_lead_minutes", "slot_days_ahead", "open_time", "close_time", "slot_mode",
+        fin.save(update_fields=["slot_lead_minutes", "slot_days_ahead", "open_time", "close_time", "slot_mode", "open_delivery", "asap_minutes",
                                 "delivery_fee", "free_delivery_over", "updated_at"])
         DeliveryWindow.objects.filter(store=store).delete()
         DeliveryWindow.objects.bulk_create(clean)

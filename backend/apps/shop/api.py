@@ -7,6 +7,7 @@
 import json
 
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, viewsets
@@ -33,9 +34,32 @@ REVIEWABLE_FIELDS = ("name", "price", "old_price", "unit", "brand", "description
 
 
 class ShopCategorySerializer(serializers.ModelSerializer):
+    is_global = serializers.SerializerMethodField()
+    product_count = serializers.SerializerMethodField()
+
     class Meta:
         model = ShopCategory
-        fields = ["id", "name", "icon", "order"]
+        fields = ["id", "name", "icon", "order", "is_global", "product_count"]
+
+    def get_is_global(self, c):
+        return c.store_id is None
+
+    def get_product_count(self, c):
+        counts = self.context.get("counts")
+        return counts.get(c.pk, 0) if counts is not None else None
+
+    def validate_name(self, v):
+        v = " ".join(v.split())
+        if not v:
+            raise serializers.ValidationError("نام دسته را بنویسید.")
+        store = self.context.get("store")
+        qs = ShopCategory.objects.filter(name__iexact=v)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        # نام نباید با دسته‌ی مشترک یا دسته‌ی دیگر همین فروشگاه یکی باشد
+        if qs.filter(store__isnull=True).exists() or (store and qs.filter(store=store).exists()):
+            raise serializers.ValidationError("دسته‌ای با این نام وجود دارد.")
+        return v
 
 
 class ShopProductSerializer(serializers.ModelSerializer):
@@ -110,13 +134,61 @@ class ShopProductSerializer(serializers.ModelSerializer):
 
 
 class ShopCategoryViewSet(viewsets.ModelViewSet):
-    """دسته‌های محصولات فروشگاهی؛ خواندن برای همه، تغییر فقط مدیر کل."""
+    """دسته‌های محصولات فروشگاهی.
+
+    خواندن: دسته‌های مشترک + (برای مدیر و اعضای فروشگاه) دسته‌های اختصاصی فروشگاه خودشان؛ با ‎?store=<id>‎ دسته‌های یک فروشگاه.
+    تغییر: مدیر کل → دسته‌های مشترک؛ مدیر فروشگاه و سرپرست فروش → فقط دسته‌های اختصاصی فروشگاه خودشان.
+    """
     queryset = ShopCategory.objects.all()
     serializer_class = ShopCategorySerializer
     pagination_class = None
 
     def get_permissions(self):
-        return [AllowAny()] if self.request.method == "GET" else [role_permission("admin")()]
+        return [AllowAny()] if self.request.method in ("GET", "HEAD", "OPTIONS") else [IsAuthenticated()]
+
+    def _manage_store(self):
+        """فروشگاهی که کاربر در آن دسته می‌سازد؛ برای مدیر کل None (دسته مشترک)."""
+        from . import staff
+
+        u = self.request.user
+        if u.role == Role.ADMIN:
+            return None
+        store = store_of(u)
+        if not store or u.role != Role.STORE:
+            raise PermissionDenied("تعریف دسته فقط با مدیر فروشگاه یا سرپرست فروش است.")
+        unit = staff.unit_of(u, store)
+        if unit != staff.MANAGER and not (unit == "sales" and staff.is_head(u)):
+            raise PermissionDenied("تعریف دسته فقط با مدیر فروشگاه یا سرپرست فروش است.")
+        return store
+
+    def get_queryset(self):
+        qs = ShopCategory.objects.all()
+        u = self.request.user
+        if self.request.method == "GET":
+            if u.is_authenticated and u.role == Role.ADMIN:
+                return qs
+            ids = []
+            if (sid := self.request.query_params.get("store", "")).isdigit():
+                ids.append(int(sid))
+            if u.is_authenticated and (mine := store_of(u)):
+                ids.append(mine.pk)
+            return qs.filter(Q(store__isnull=True) | Q(store_id__in=ids))
+        store = self._manage_store()
+        return qs.filter(store=store) if store else qs.filter(store__isnull=True)
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            ctx["store"] = self._manage_store()
+        return ctx
+
+    def list(self, request, *args, **kwargs):
+        rows = list(self.filter_queryset(self.get_queryset()))
+        counts = dict(ShopProduct.objects.filter(category__in=rows, archived_at__isnull=True).values_list("category").annotate(n=Count("pk")))
+        return Response(ShopCategorySerializer(rows, many=True, context={**self.get_serializer_context(), "counts": counts}).data)
+
+    def perform_create(self, serializer):
+        serializer.save(store=self._manage_store())
 
 
 class MyShopProductViewSet(ScopedModelViewSet):
@@ -143,6 +215,12 @@ class MyShopProductViewSet(ScopedModelViewSet):
         "sales": {"category", "name", "description", "image", "unit", "price", "old_price", "is_available", "is_active", "is_special",
                   "order", "per_user_limit"},
     }
+
+    @staticmethod
+    def _check_category(store, serializer):
+        cat = serializer.validated_data.get("category")
+        if cat is not None and cat.store_id not in (None, store.pk):
+            raise ValidationError({"category": "این دسته مربوط به فروشگاه دیگری است."})
 
     def _check_unit_fields(self, store, serializer, creating: bool):
         from . import staff
@@ -179,6 +257,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
 
     def perform_create(self, serializer):
         store = self._my_store()
+        self._check_category(store, serializer)
         self._check_unit_fields(store, serializer, True)
         # فروشگاه ویژه بدون تایید صمت عرضه می‌کند
         status = ShopProduct.Status.APPROVED if store.is_featured else ShopProduct.Status.PENDING
@@ -200,6 +279,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
 
     def perform_update(self, serializer):
         serializer.validated_data.pop("store", None)
+        self._check_category(serializer.instance.store, serializer)
         self._check_unit_fields(serializer.instance.store, serializer, False)
         # ویرایش نام یا قیمت، محصول را دوباره به صف تایید کارشناس صمت می‌برد
         instance = serializer.instance
@@ -427,12 +507,22 @@ class ShopBundleSerializer(serializers.ModelSerializer):
     list_total = serializers.SerializerMethodField()
     discount_percent = serializers.SerializerMethodField()
     sold_out = serializers.SerializerMethodField()
+    hidden_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = ShopBundle
         fields = ["id", "store", "title", "description", "image", "price", "order", "is_active",
-                  "items", "items_total", "list_total", "discount_percent", "sold_out"]
+                  "items", "items_total", "list_total", "discount_percent", "sold_out", "hidden_reason"]
         read_only_fields = ["store"]
+
+    def get_hidden_reason(self, b):
+        """چرا این بسته در سایت دیده نمی‌شود (خالی = نمایش داده می‌شود)."""
+        if not b.is_active:
+            return "بسته پنهان است."
+        bad = [i.product.name for i in b.items.all() if not i.product.is_public]
+        if bad:
+            return "این کالاها در فروشگاه نمایش داده نمی‌شوند و بسته را هم پنهان کرده‌اند: " + "، ".join(bad)
+        return ""
 
     def get_items_total(self, b):
         return sum(i.product.price * i.quantity for i in b.items.all())
@@ -470,9 +560,13 @@ class ShopBundleSerializer(serializers.ModelSerializer):
         ids = [i["product_id"] for i in items]
         if len(set(ids)) != len(ids):
             raise serializers.ValidationError({"items": "یک کالا را فقط یک بار در بسته بیاورید."})
-        found = set(ShopProduct.objects.filter(pk__in=ids, store=store).values_list("pk", flat=True))
-        if set(ids) - found:
+        found = {p.pk: p for p in ShopProduct.objects.filter(pk__in=ids, store=store)}
+        if set(ids) - set(found):
             raise serializers.ValidationError({"items": "همه کالاهای بسته باید از همین فروشگاه باشند."})
+        hidden = [p.name for p in found.values() if not p.is_public]
+        if hidden:
+            # بسته‌ای که کالای پنهان دارد هرگز در سایت دیده نمی‌شود؛ پس همان لحظه‌ی ذخیره هشدار می‌دهیم
+            raise serializers.ValidationError({"items": "این کالاها در فروشگاه نمایش داده نمی‌شوند (پنهان یا تاییدنشده)؛ اول آن‌ها را نمایش بدهید: " + "، ".join(hidden)})
 
     def _set_items(self, bundle, items):
         bundle.items.all().delete()

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, EyeOff, Gift, Info, Package, Pencil, Plus, Search, Store as StoreIcon, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Eye, EyeOff, Gift, Info, Package, Pencil, Plus, Search, Store as StoreIcon, Tags, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import ImageUpload from "../../components/ImageUpload";
@@ -17,7 +17,7 @@ export type ShopProductT = {
   status: string; status_display: string; review_note: string;
   stock?: number | null; per_user_limit?: number | null; sold_out?: boolean;
 };
-type Category = { id: number; name: string };
+type Category = { id: number; name: string; is_global?: boolean; product_count?: number | null };
 
 const UNITS = [["piece", "عدد"], ["kg", "کیلوگرم"], ["g", "گرم"], ["pack", "بسته"], ["l", "لیتر"], ["m", "متر"], ["service", "خدمت"]];
 
@@ -29,6 +29,8 @@ export default function MyShop() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<ShopProductT | "new" | null>(null);
+  const [catsOpen, setCatsOpen] = useState(false);
+  const canCats = unitOf(user!) === "manager" || (unitOf(user!) === "sales" && !!store?.is_head);
   const qc = useQueryClient();
   const toast = useToast();
 
@@ -57,6 +59,7 @@ export default function MyShop() {
         subtitle="محصولات خودتان را با قیمت دلخواه عرضه کنید — مستقل از کالاهای اساسی اتحادیه."
         actions={<>
           {store && <Link to={`/s/${store.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line px-3 text-sm"><StoreIcon className="size-4" /> نمای عمومی</Link>}
+          {canCats && <Button size="sm" variant="secondary" icon={<Tags className="size-4" />} onClick={() => setCatsOpen(true)}>دسته‌بندی‌ها</Button>}
           <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>محصول جدید</Button>
         </>}
       />
@@ -132,13 +135,15 @@ export default function MyShop() {
           })}
         </div>
       )}
-      {editing && <ProductForm product={editing === "new" ? null : editing} featured={featured} onClose={() => setEditing(null)} />}
+      {editing && <ProductForm product={editing === "new" ? null : editing} featured={featured} canCats={canCats} onClose={() => setEditing(null)} />}
+      {catsOpen && <CategoriesSheet onClose={() => setCatsOpen(false)} />}
       {featured && <BundlesSection products={rows} />}
     </div>
   );
 }
 
-export function ProductForm({ product, featured, onClose }: { product: ShopProductT | null; featured: boolean; onClose: () => void }) {
+export function ProductForm({ product, featured, canCats = false, onClose }: { product: ShopProductT | null; featured: boolean; canCats?: boolean; onClose: () => void }) {
+  const [catsOpen, setCatsOpen] = useState(false);
   const { user } = useAuth();
   // فروشگاه ویژه: خرید کالا را بدون قیمت تعریف می‌کند (و مخفی می‌ماند)، فروش قیمت می‌گذارد؛ هر واحد فقط فیلدهای خودش را می‌فرستد
   const unit = featured ? unitOf(user) : null;
@@ -146,7 +151,7 @@ export function ProductForm({ product, featured, onClose }: { product: ShopProdu
   const isSales = unit === "sales";
   const qc = useQueryClient();
   const toast = useToast();
-  const cats = useQuery({ queryKey: ["shop-categories"], queryFn: () => api.get<Category[]>("/shop-categories/"), staleTime: 3600_000 });
+  const cats = useQuery({ queryKey: ["shop-categories"], queryFn: () => api.get<Category[]>("/shop-categories/"), staleTime: 30_000 });
   const [f, setF] = useState({
     name: product?.name ?? "", description: product?.description ?? "", category: product?.category ?? "",
     price: product ? String(toToman(product.price)) : "", old_price: product?.old_price ? String(toToman(product.old_price)) : "",
@@ -214,11 +219,12 @@ export function ProductForm({ product, featured, onClose }: { product: ShopProdu
           </Field>
         </>)}
         <Field label="واحد"><Select value={f.unit} onChange={set("unit")}>{UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
-        <Field label="دسته">
+        <Field label="دسته" hint={canCats ? undefined : "دسته‌ی دلخواه را مدیر فروشگاه یا سرپرست فروش تعریف می‌کند."}>
           <Select value={String(f.category)} onChange={set("category")}>
             <option value="">—</option>
             {cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
+          {canCats && <button type="button" onClick={() => setCatsOpen(true)} className="mt-1 text-xs text-brand">+ تعریف یا ویرایش دسته‌ها</button>}
         </Field>
         {!isSales && <Field label="برند / تولیدکننده" className="sm:col-span-2"><Input value={f.brand} onChange={set("brand")} /></Field>}
         {featured && (<>
@@ -252,13 +258,14 @@ export function ProductForm({ product, featured, onClose }: { product: ShopProdu
         </>)}
       </div>
       {m.error && !Object.keys(err).length && <p className="mt-3 text-sm text-danger">{(m.error as Error).message}</p>}
+      {catsOpen && <CategoriesSheet onClose={() => setCatsOpen(false)} />}
     </Sheet>
   );
 }
 
 type BundleT = {
   id: number; title: string; description: string; image: string | null; price: number; order: number; is_active: boolean;
-  items: { product: number; quantity: number; name: string; price: number }[]; items_total: number; list_total: number; sold_out: boolean;
+  items: { product: number; quantity: number; name: string; price: number }[]; items_total: number; list_total: number; sold_out: boolean; hidden_reason?: string;
 };
 
 /** بسته‌های پیشنهادی فروشگاه ویژه: چند کالا با قیمت یکجا (مثلا برنج + گوشت + مرغ). */
@@ -295,6 +302,11 @@ function BundlesSection({ products }: { products: ShopProductT[] }) {
                   {b.sold_out && <Badge tone="danger">ناموجود</Badge>}
                 </div>
               </div>
+              {b.hidden_reason && (
+                <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-warn-soft p-2 text-xs leading-5 text-warn">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> <span>در سایت نمایش داده نمی‌شود. {b.hidden_reason}</span>
+                </div>
+              )}
               <div className="mt-2 flex items-baseline gap-2">
                 <b className="tabular">{toman(b.price)}</b>
                 <s className="text-xs text-muted tabular">{toman(b.list_total, false)}</s>
@@ -349,13 +361,16 @@ function BundleForm({ bundle, products, onClose }: { bundle: BundleT | null; pro
         <Field label="توضیح کوتاه" className="sm:col-span-2"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         <Field label="کالاهای بسته" error={err.items} className="sm:col-span-2" hint={sum ? `جمع قیمت کالاها: ${toman(sum)}` : "تعداد هر کالای دلخواه را بالای صفر بگذارید"}>
           <div className="max-h-64 divide-y divide-line overflow-y-auto rounded-xl border border-line">
-            {products.map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span className="min-w-0 truncate">{p.name} <span className="text-xs text-muted">{toman(p.price)}</span></span>
-                <input type="number" min={0} max={99} value={qty[p.id] ?? 0} onChange={(e) => setQty({ ...qty, [p.id]: Math.max(0, Number(e.target.value)) })}
-                  className="h-9 w-16 rounded-lg border border-line bg-surface text-center tabular" dir="ltr" />
+            {products.map((p) => {
+              const hidden = !p.is_active || p.status !== "approved";
+              return (
+              <div key={p.id} className={cx("flex items-center justify-between gap-2 px-3 py-2 text-sm", hidden && "bg-surface-2/60")}>
+                <span className="min-w-0 truncate">{p.name} <span className="text-xs text-muted">{toman(p.price)}</span>{hidden && <Badge tone="warn" className="mr-1">پنهان</Badge>}</span>
+                <input type="number" min={0} max={99} value={qty[p.id] ?? 0} disabled={hidden && !qty[p.id]} onChange={(e) => setQty({ ...qty, [p.id]: Math.max(0, Number(e.target.value)) })}
+                  className="h-9 w-16 rounded-lg border border-line bg-surface text-center tabular disabled:opacity-40" dir="ltr" />
               </div>
-            ))}
+              );
+            })}
           </div>
         </Field>
         <Field label="قیمت بسته" error={err.price}><PriceInput value={f.price} onChange={(v) => setF({ ...f, price: v })} /></Field>
@@ -366,6 +381,68 @@ function BundleForm({ bundle, products, onClose }: { bundle: BundleT | null; pro
         </label>
       </div>
       {m.error && !Object.keys(err).length && <p className="mt-3 text-sm text-danger">{(m.error as Error).message}</p>}
+    </Sheet>
+  );
+}
+
+/** مدیریت دسته‌های فروشگاه: ساخت، تغییر نام و حذف دسته‌های اختصاصی؛ دسته‌های مشترک فقط خواندنی‌اند. */
+function CategoriesSheet({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["shop-categories"], queryFn: () => api.get<Category[]>("/shop-categories/") });
+  const [name, setName] = useState("");
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const done = () => { qc.invalidateQueries({ queryKey: ["shop-categories"] }); qc.invalidateQueries({ queryKey: ["shop-products"] }); };
+  const add = useMutation({ mutationFn: () => api.post("/shop-categories/", { name }), onSuccess: () => { setName(""); done(); toast("دسته ساخته شد"); }, onError: (e: Error) => toast(e.message, "danger") });
+  const rename = useMutation({ mutationFn: () => api.patch(`/shop-categories/${editId}/`, { name: editName }), onSuccess: () => { setEditId(null); done(); }, onError: (e: Error) => toast(e.message, "danger") });
+  const del = useMutation({ mutationFn: (id: number) => api.del(`/shop-categories/${id}/`), onSuccess: () => { done(); toast("حذف شد"); }, onError: (e: Error) => toast(e.message, "danger") });
+  const rows = q.data ?? [];
+  const mine = rows.filter((c) => !c.is_global);
+  const shared = rows.filter((c) => c.is_global);
+  return (
+    <Sheet open onClose={onClose} title="دسته‌بندی کالاها">
+      <div className="space-y-4">
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add.mutate(); }}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="نام دسته‌ی جدید؛ مثلا حبوبات" maxLength={100} />
+          <Button type="submit" loading={add.isPending} disabled={!name.trim()} icon={<Plus className="size-4" />}>افزودن</Button>
+        </form>
+        {q.isLoading ? <Loading /> : (
+          <>
+            <section>
+              <h3 className="mb-1.5 text-xs font-semibold text-muted">دسته‌های فروشگاه شما</h3>
+              {!mine.length ? <p className="rounded-xl bg-surface-2 p-3 text-xs text-muted">هنوز دسته‌ای نساخته‌اید. بالا بنویسید و «افزودن» را بزنید.</p> : (
+                <ul className="divide-y divide-line rounded-xl border border-line">
+                  {mine.map((c) => (
+                    <li key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                      {editId === c.id ? (
+                        <>
+                          <Input value={editName} onChange={(e) => setEditName(e.target.value)} autoFocus maxLength={100} />
+                          <Button size="sm" icon={<Check className="size-4" />} loading={rename.isPending} onClick={() => rename.mutate()} aria-label="ذخیره" />
+                          <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={() => setEditId(null)} aria-label="انصراف" />
+                        </>
+                      ) : (
+                        <>
+                          <span className="min-w-0 flex-1 truncate">{c.name} <span className="text-xs text-muted">({num(c.product_count ?? 0)} کالا)</span></span>
+                          <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} onClick={() => { setEditId(c.id); setEditName(c.name); }} aria-label="تغییر نام" />
+                          <Button size="sm" variant="ghost" className="text-danger" icon={<Trash2 className="size-4" />} aria-label="حذف"
+                            onClick={() => confirm(c.product_count ? `دسته «${c.name}» حذف شود؟ ${num(c.product_count)} کالای آن «بدون دسته» می‌شود (خود کالاها حذف نمی‌شوند).` : `دسته «${c.name}» حذف شود؟`) && del.mutate(c.id)} />
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            {!!shared.length && (
+              <section>
+                <h3 className="mb-1.5 text-xs font-semibold text-muted">دسته‌های مشترک سامانه (قابل استفاده، غیرقابل ویرایش)</h3>
+                <div className="flex flex-wrap gap-1.5">{shared.map((c) => <span key={c.id} className="rounded-lg bg-surface-2 px-2.5 py-1 text-xs">{c.name}</span>)}</div>
+              </section>
+            )}
+          </>
+        )}
+      </div>
     </Sheet>
   );
 }

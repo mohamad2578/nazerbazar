@@ -53,7 +53,7 @@ class Command(BaseCommand):
             n = Store.objects.filter(name=name, lat__isnull=True).update(lat=lat, lng=lng)
             updated += n
         for i, (name, icon) in enumerate(SHOP_CATEGORIES):
-            ShopCategory.objects.get_or_create(name=name, defaults={"icon": icon, "order": i})
+            ShopCategory.objects.get_or_create(name=name, store=None, defaults={"icon": icon, "order": i})
         missing = Store.objects.filter(lat__isnull=True).count()
         self.stdout.write(self.style.SUCCESS(
             f"مختصات {updated} فروشگاه ثبت شد ({missing} فروشگاه بدون مختصات باقی ماند). "

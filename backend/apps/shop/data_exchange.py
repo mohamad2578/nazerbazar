@@ -262,7 +262,8 @@ def import_products(store, head, rows, by, apply: bool) -> dict:
     by_name = {(_norm(p.name).lower(), _norm(p.brand).lower()): p for p in existing}
     from .models import ShopCategory
 
-    cats = {_norm(c.name): c for c in ShopCategory.objects.all()} if hasattr(ShopCategory, "name") else {}
+    cats = {_norm(c.name): c for c in ShopCategory.objects.filter(store__isnull=True)}
+    cats.update({_norm(c.name): c for c in ShopCategory.objects.filter(store=store)})      # دسته‌ی اختصاصی فروشگاه جلوتر است
     seen, plan = set(), []
     for i, r in enumerate(rows, start=2):
         name = _norm(get(r, "نام کالا"))

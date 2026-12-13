@@ -13,16 +13,26 @@ from apps.core.models import TimeStamped
 
 
 class ShopCategory(TimeStamped):
-    """دسته‌بندی محصولات فروشگاه‌های اینترنتی (مشترک بین همه فروشگاه‌ها)."""
+    """دسته‌بندی محصولات فروشگاه‌های اینترنتی.
 
-    name = models.CharField("عنوان", max_length=100, unique=True)
+    store خالی = دسته‌ی مشترک (فقط مدیر کل سامانه می‌سازد)؛ store پرشده = دسته‌ی اختصاصی همان فروشگاه
+    (مدیر فروشگاه و سرپرست فروش می‌سازند و فقط در همان فروشگاه دیده می‌شود).
+    """
+
+    name = models.CharField("عنوان", max_length=100)
     icon = models.CharField("آیکن", max_length=40, blank=True)
     order = models.PositiveSmallIntegerField("ترتیب", default=0)
+    store = models.ForeignKey("orgs.Store", null=True, blank=True, on_delete=models.CASCADE, related_name="shop_categories",
+                              verbose_name="فروشگاه (خالی = مشترک)")
 
     class Meta:
         verbose_name = "دسته محصولات فروشگاهی"
         verbose_name_plural = "دسته‌های محصولات فروشگاهی"
         ordering = ["order", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["name"], condition=models.Q(store__isnull=True), name="uniq_shopcat_global_name"),
+            models.UniqueConstraint(fields=["store", "name"], condition=models.Q(store__isnull=False), name="uniq_shopcat_store_name"),
+        ]
 
     def __str__(self):
         return self.name

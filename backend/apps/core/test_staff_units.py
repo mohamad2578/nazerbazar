@@ -579,6 +579,63 @@ class StaffUnitTests(Base):
         self.assertEqual(sup.data["created"], 1, sup.data)
         self.assertEqual(self.c(self.u["purchasing"]).post("/api/erp/data/import/suppliers/", {"file": xlsx(["نام تامین‌کننده"], [["x"]])}, format="multipart").status_code, 403)
 
+    def test_store_categories_by_manager_and_sales_head(self):
+        from apps.shop.models import ShopCategory, ShopProduct
+
+        glob = ShopCategory.objects.create(name="مشترک")
+        other_owner = User.objects.create_user("09127779000", role=Role.STORE)
+        other = Store.objects.create(owner=other_owner, name="دیگر", address="x", status=Store.Status.ACTIVE, is_featured=True)
+        mgr, sales = self.c(self.owner), self.c(self.u["sales"])
+        r = sales.post("/api/shop-categories/", {"name": "حبوبات"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        cat = ShopCategory.objects.get(pk=r.data["id"])
+        self.assertEqual(cat.store_id, self.fs.pk)
+        self.assertEqual(mgr.post("/api/shop-categories/", {"name": "غلات"}, format="json").status_code, 201)
+        # نام تکراری (با مشترک یا همین فروشگاه) و نام خالی
+        self.assertEqual(mgr.post("/api/shop-categories/", {"name": "مشترک"}, format="json").status_code, 400)
+        self.assertEqual(mgr.post("/api/shop-categories/", {"name": "حبوبات"}, format="json").status_code, 400)
+        # واحدهای دیگر و کارمند عادی نمی‌سازند
+        self.assertEqual(self.c(self.u["purchasing"]).post("/api/shop-categories/", {"name": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.wh_emp).post("/api/shop-categories/", {"name": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.client_for(self.buyer).post("/api/shop-categories/", {"name": "x"}, format="json").status_code, 403)
+        # دسته‌ی مشترک را فروشگاه نه ویرایش می‌کند نه حذف
+        self.assertEqual(mgr.patch(f"/api/shop-categories/{glob.pk}/", {"name": "n"}, format="json").status_code, 404)
+        self.assertEqual(mgr.delete(f"/api/shop-categories/{glob.pk}/").status_code, 404)
+        # فهرست: مشترک + دسته‌های همین فروشگاه؛ فروشگاه دیگر دسته‌ی ما را نمی‌بیند
+        names = {c["name"] for c in sales.get("/api/shop-categories/").data}
+        self.assertEqual(names, {"مشترک", "حبوبات", "غلات"})
+        self.assertEqual({c["name"] for c in self.c(other_owner).get("/api/shop-categories/").data}, {"مشترک"})
+        self.assertEqual({c["name"] for c in APIClient().get("/api/shop-categories/").data}, {"مشترک"})
+        # کالا با دسته‌ی فروشگاه دیگر ثبت نمی‌شود، با دسته‌ی خودی و مشترک می‌شود
+        theirs = ShopCategory.objects.create(name="دیگران", store=other)
+        body = {"name": "نخود", "price": 100000, "unit": "kg"}
+        self.assertEqual(mgr.post("/api/shop-products/", {**body, "category": theirs.pk}, format="json").status_code, 400)
+        ok = mgr.post("/api/shop-products/", {**body, "category": cat.pk}, format="json")
+        self.assertEqual(ok.status_code, 201, ok.data)
+        # حذف دسته: کالا می‌ماند و بدون دسته می‌شود
+        self.assertEqual(sales.delete(f"/api/shop-categories/{cat.pk}/").status_code, 204)
+        self.assertIsNone(ShopProduct.objects.get(pk=ok.data["id"]).category_id)
+        rn = sales.patch(f"/api/shop-categories/{ShopCategory.objects.get(name='غلات').pk}/", {"name": "غلات و برنج"}, format="json")
+        self.assertEqual(rn.status_code, 200, rn.data)
+
+    def test_bundle_hidden_products_are_explained(self):
+        from apps.shop.models import ShopProduct
+
+        mgr = self.c(self.owner)
+        hidden = ShopProduct.objects.create(store=self.fs, name="پنهان", price=500_000, status="approved", is_active=False)
+        r = mgr.post("/api/shop-bundles/", {"title": "ب", "price": 900_000, "items": [{"product": hidden.pk, "quantity": 1}]}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("پنهان", str(r.data))
+        ok = mgr.post("/api/shop-bundles/", {"title": "بسته", "price": 900_000, "items": [{"product": self.rice.pk, "quantity": 1}]}, format="json")
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.assertEqual(ok.data["hidden_reason"], "")
+        self.assertEqual(len(APIClient().get(f"/api/public/stores/{self.fs.pk}/bundles/").data), 1)
+        # بعداً کالا پنهان می‌شود: بسته از سایت می‌رود و دلیلش در پنل نوشته می‌شود
+        self.rice.is_active = False
+        self.rice.save()
+        self.assertEqual(APIClient().get(f"/api/public/stores/{self.fs.pk}/bundles/").data, [])
+        self.assertIn(self.rice.name, mgr.get("/api/shop-bundles/").data[0]["hidden_reason"])
+
     def test_purchasing_exports(self):
         today = timezone.localdate()
         self._buy()

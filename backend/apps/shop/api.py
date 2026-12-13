@@ -5,6 +5,7 @@
 تغییر موجودی در فروشگاه ویژه همیشه از دفتر انبار (`inventory.py`) می‌گذرد.
 """
 import json
+from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Count, Q
@@ -78,7 +79,7 @@ class ShopProductSerializer(serializers.ModelSerializer):
             "price", "old_price", "discount_percent", "unit", "unit_display", "brand",
             "is_available", "is_active", "order", "created_at",
             "status", "status_display", "reviewed_at", "review_note", "is_special",
-            "stock", "per_user_limit", "sold_out", "sku", "min_stock", "shelf", "cost_price",
+            "stock", "per_user_limit", "sold_out", "sku", "min_stock", "shelf", "cost_price", "price_per_kg", "weight_kg",
         ]
         # قیمت تمام‌شده فقط از فاکتور خرید به‌روز می‌شود
         read_only_fields = ["store", "status", "reviewed_at", "review_note", "cost_price"]
@@ -114,12 +115,36 @@ class ShopProductSerializer(serializers.ModelSerializer):
         user = request.user
         return units.unit_of(user) if user and user.is_authenticated else None
 
+    def validate_weight_kg(self, v):
+        if v is not None and not 0 < v <= 100000:
+            raise serializers.ValidationError("وزن باید بیشتر از صفر باشد.")
+        return v
+
+    def validate_price_per_kg(self, v):
+        if v is not None and v < 100:
+            raise serializers.ValidationError("قیمت هر کیلو نامعتبر است.")
+        return v
+
     def validate_per_user_limit(self, v):
         if v is not None and v < 1:
             raise serializers.ValidationError("سقف خرید باید دست‌کم ۱ باشد (یا خالی بگذارید).")
         return v
 
     def validate(self, attrs):
+        # کالای وزنی: قیمت مصرف‌کننده = قیمت هر کیلو × وزن (گرد‌شده به تومان)؛ قیمت فروش نباید از آن بیشتر باشد
+        ppk = attrs["price_per_kg"] if "price_per_kg" in attrs else getattr(self.instance, "price_per_kg", None)
+        wt = attrs["weight_kg"] if "weight_kg" in attrs else getattr(self.instance, "weight_kg", None)
+        if bool(ppk) != bool(wt):
+            raise serializers.ValidationError({"weight_kg": "قیمت هر کیلو و وزن را با هم وارد کنید (یا هر دو را خالی بگذارید)."})
+        if ppk and wt:
+            from decimal import ROUND_HALF_UP
+
+            list_price = int((Decimal(ppk) * wt / 10).to_integral_value(ROUND_HALF_UP)) * 10
+            sale = attrs.get("price", getattr(self.instance, "price", None))
+            if sale and sale > list_price:
+                raise serializers.ValidationError({"price": "قیمت فروش نمی‌تواند از «قیمت هر کیلو × وزن» بیشتر باشد؛ برای تخفیف، قیمت فروش را کمتر بگذارید."})
+            attrs["old_price"] = list_price
+            self._computed = {"old_price"}        # از قیمت وزنی محاسبه شده؛ نه از کلاینت
         price = attrs.get("price", getattr(self.instance, "price", None))
         if price == 0 and attrs.get("is_active", getattr(self.instance, "is_active", False)):
             raise serializers.ValidationError({"price": "کالا تا وقتی واحد فروش قیمت نگذاشته فعال نمی‌شود."})
@@ -213,7 +238,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
     UNIT_FIELDS = {
         "purchasing": {"category", "name", "description", "image", "unit", "brand", "sku", "min_stock", "shelf", "stock", "per_user_limit"},
         "sales": {"category", "name", "description", "image", "unit", "price", "old_price", "is_available", "is_active", "is_special",
-                  "order", "per_user_limit"},
+                  "order", "per_user_limit", "price_per_kg", "weight_kg"},
     }
 
     @staticmethod
@@ -229,7 +254,8 @@ class MyShopProductViewSet(ScopedModelViewSet):
             return
         # فرم‌های multipart: DRF چک‌باکس‌های ارسال‌نشده را False می‌کند؛ فیلدی که کلاینت نفرستاده نباید ذخیره یا بررسی شود
         data = self.request.data
-        for key in [k for k in serializer.validated_data if k not in data]:
+        computed = getattr(serializer, "_computed", set())
+        for key in [k for k in serializer.validated_data if k not in data and k not in computed]:
             serializer.validated_data.pop(key)
         unit = staff.unit_of(self.request.user, store)
         if unit == staff.MANAGER:
@@ -237,7 +263,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
         allowed = self.UNIT_FIELDS.get(unit)
         if not allowed:
             raise PermissionDenied("ثبت و ویرایش کالا با واحد خرید، واحد فروش یا مدیر فروشگاه است.")
-        extra = set(serializer.validated_data) - allowed
+        extra = set(serializer.validated_data) - allowed - computed
         if unit == "purchasing" and creating and serializer.validated_data.get("price") == 0:
             extra.discard("price")        # «بدون قیمت» یعنی قیمت‌گذاری با واحد فروش
         if extra:

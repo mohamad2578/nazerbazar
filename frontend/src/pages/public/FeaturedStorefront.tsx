@@ -9,7 +9,7 @@ import { num, toman } from "../../lib/format";
 type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
-  per_user_limit: number | null;
+  per_user_limit: number | null; price_per_kg?: number | null; weight_kg?: string | null;
 };
 type Bundle = {
   id: number; title: string; description: string; image: string | null; price: number; items_total: number; list_total: number;
@@ -145,7 +145,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="line-clamp-2 text-sm font-semibold leading-5">{p.name}</div>
-                    <div className="mt-0.5 truncate text-[11px] text-muted">{[p.brand, `هر ${p.unit_display}`].filter(Boolean).join(" · ")}</div>
+                    <div className="mt-0.5 truncate text-[11px] text-muted">{[p.brand, p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · کیلویی ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`].filter(Boolean).join(" · ")}</div>
                     <div className="mt-1.5">
                       {p.old_price && p.old_price > p.price && (
                         <div className="text-[11px] text-muted">قیمت مصرف‌کننده: <s className="tabular">{toman(p.old_price, false)}</s></div>

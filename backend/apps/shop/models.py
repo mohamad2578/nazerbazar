@@ -88,6 +88,9 @@ class ShopProduct(TimeStamped):
                                                       help_text="خالی = بدون سقف؛ حداکثر تعدادی که هر کاربر می‌تواند بخرد")
     # انبارداری: قیمت تمام‌شده (میانگین موزون خریدها)، کد کالا، حد سفارش مجدد و محل قفسه
     cost_price = models.PositiveBigIntegerField("قیمت تمام‌شده واحد (ریال)", default=0)
+    # کالای وزنی (برنج، شکر، حبوبات…): قیمت هر کیلو × وزن بسته = قیمت مصرف‌کننده؛ قیمت فروش همان قیمت با تخفیف است
+    price_per_kg = models.PositiveBigIntegerField("قیمت هر کیلوگرم (ریال)", null=True, blank=True)
+    weight_kg = models.DecimalField("وزن بسته (کیلوگرم)", max_digits=8, decimal_places=3, null=True, blank=True)
     sku = models.CharField("کد کالا / بارکد", max_length=40, blank=True)
     min_stock = models.PositiveIntegerField("حد سفارش مجدد", default=0, help_text="با رسیدن موجودی به این عدد هشدار کمبود داده می‌شود")
     shelf = models.CharField("محل قفسه", max_length=40, blank=True)

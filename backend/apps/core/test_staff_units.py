@@ -675,6 +675,38 @@ class StaffUnitTests(Base):
         self.assertEqual(APIClient().get(f"/api/public/stores/{self.fs.pk}/bundles/").data, [])
         self.assertIn(self.rice.name, mgr.get("/api/shop-bundles/").data[0]["hidden_reason"])
 
+    def test_weighted_product_price_per_kg(self):
+        from apps.shop.models import ShopProduct
+
+        sales, mgr = self.c(self.u["sales"]), self.c(self.owner)
+        # برنج ۱۰ کیلویی: کیلویی ۱۰۰ هزار تومان (۱٬۰۰۰٬۰۰۰ ریال) × ۱۰ کیلو = ۱ میلیون تومان؛ فروش با ۱۰٪ تخفیف
+        body = {"name": "برنج محسن ۱۰ کیلویی", "unit": "kg", "price_per_kg": 1_000_000, "weight_kg": "10", "price": 9_000_000}
+        r = sales.post("/api/shop-products/", body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual((r.data["old_price"], r.data["price"], r.data["discount_percent"], r.data["weight_kg"]), (10_000_000, 9_000_000, 10, "10.000"))
+        pid = r.data["id"]
+        # قیمت فروش بالاتر از قیمت وزنی رد می‌شود
+        self.assertEqual(sales.patch(f"/api/shop-products/{pid}/", {"price": 11_000_000}, format="json").status_code, 400)
+        # تغییر قیمت هر کیلو، قیمت مصرف‌کننده را دوباره حساب می‌کند
+        up = sales.patch(f"/api/shop-products/{pid}/", {"price_per_kg": 1_100_000}, format="json")
+        self.assertEqual((up.status_code, up.data["old_price"]), (200, 11_000_000), up.data)
+        # وزن اعشاری و گرد شدن به تومان: ۱٫۲۵ × ۸۳٬۳۳۳ ریال
+        up = sales.patch(f"/api/shop-products/{pid}/", {"price_per_kg": 833_330, "weight_kg": "1.25", "price": 1_000_000}, format="json")
+        self.assertEqual(up.data["old_price"], 1_041_660)
+        # فقط یکی از دو فیلد
+        self.assertEqual(sales.patch(f"/api/shop-products/{pid}/", {"weight_kg": None}, format="json").status_code, 400)
+        self.assertEqual(sales.patch(f"/api/shop-products/{pid}/", {"weight_kg": "0"}, format="json").status_code, 400)
+        # واحد خرید قیمت و وزن نمی‌گذارد
+        self.assertEqual(self.c(self.u["purchasing"]).patch(f"/api/shop-products/{pid}/", {"weight_kg": "5"}, format="json").status_code, 403)
+        # خالی کردن هر دو: به کالای عادی برمی‌گردد
+        off = mgr.patch(f"/api/shop-products/{pid}/", {"price_per_kg": None, "weight_kg": None}, format="json")
+        self.assertEqual(off.status_code, 200, off.data)
+        self.assertIsNone(ShopProduct.objects.get(pk=pid).weight_kg)
+        # مشتری مشخصات وزنی را در فهرست عمومی می‌بیند
+        sales.patch(f"/api/shop-products/{pid}/", {"price_per_kg": 1_000_000, "weight_kg": "10", "price": 9_000_000}, format="json")
+        pub = [p for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data if p["id"] == pid][0]
+        self.assertEqual((pub["price_per_kg"], pub["weight_kg"]), (1_000_000, "10.000"))
+
     def test_purchasing_exports(self):
         today = timezone.localdate()
         self._buy()

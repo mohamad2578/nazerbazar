@@ -7,7 +7,7 @@ import { Badge, Button, Card, cx, Empty, ErrorBox, Field, Input, Loading, PageHe
 import { api, fieldErrors, type Page } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { unitOf } from "../../lib/units";
-import { num, toman, toRial, toToman } from "../../lib/format";
+import { num, toEn, toman, toRial, toToman } from "../../lib/format";
 
 export type ShopProductT = {
   id: number; store: number; store_name: string; category: number | null; category_name: string;
@@ -15,7 +15,7 @@ export type ShopProductT = {
   discount_percent: number | null; unit: string; unit_display: string; brand: string;
   is_available: boolean; is_active: boolean; order: number;
   status: string; status_display: string; review_note: string;
-  stock?: number | null; per_user_limit?: number | null; sold_out?: boolean;
+  stock?: number | null; per_user_limit?: number | null; sold_out?: boolean; price_per_kg?: number | null; weight_kg?: string | null;
 };
 type Category = { id: number; name: string; is_global?: boolean; product_count?: number | null };
 
@@ -115,7 +115,7 @@ export default function MyShop() {
                     <span className="font-bold tabular">{toman(p.price)}</span>
                     {p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
                   </div>
-                  <div className="text-[11px] text-muted">هر {p.unit_display}</div>
+                  <div className="text-[11px] text-muted">{p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`}</div>
                   {featured && (
                     <dl className="mt-2.5 grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-2 text-center">
                       <div><dt className="text-[10px] text-muted">موجودی</dt><dd className="text-xs font-semibold tabular">{p.stock == null ? "∞" : num(p.stock)}</dd></div>
@@ -161,6 +161,18 @@ export function ProductForm({ product, featured, canCats = false, onClose }: { p
     order: String(product?.order ?? 0),
   });
   const [image, setImage] = useState<File | null | undefined>(undefined);
+  // کالای وزنی: قیمت هر کیلو × وزن بسته = قیمت مصرف‌کننده؛ قیمت فروش = همان با درصد تخفیف دلخواه
+  const hadWeight = !!product?.price_per_kg && !!product?.weight_kg;
+  const [weighted, setWeighted] = useState(hadWeight);
+  const [perKg, setPerKg] = useState(hadWeight ? String(toToman(product!.price_per_kg!)) : "");
+  const [weight, setWeight] = useState(hadWeight ? String(Number(product!.weight_kg)) : "");
+  const [disc, setDisc] = useState(hadWeight && product!.old_price && product!.price < product!.old_price ? String(Math.round((1 - product!.price / product!.old_price) * 100)) : "0");
+  const wNum = Number(toEn(weight).replace(/[,٬،\s]/g, "").replace("٫", ".")) || 0;
+  const perKgRial = toRial(perKg || "0");
+  const listRial = Math.round((perKgRial * wNum) / 10) * 10;
+  const dPct = Math.min(90, Math.max(0, Number(toEn(disc)) || 0));
+  const saleRial = Math.round((listRial * (1 - dPct / 100)) / 10) * 10;
+  const weightOk = perKgRial > 0 && wNum > 0;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   const m = useMutation({
@@ -173,8 +185,15 @@ export function ProductForm({ product, featured, canCats = false, onClose }: { p
       if (isPur) {
         if (!product) fd.set("price", "0");
       } else {
-        fd.set("price", String(toRial(f.price || "0")));
-        fd.set("old_price", f.old_price ? String(toRial(f.old_price)) : "");
+        if (weighted) {
+          fd.set("price_per_kg", String(perKgRial));
+          fd.set("weight_kg", String(wNum));
+          fd.set("price", String(saleRial));
+        } else {
+          fd.set("price", String(toRial(f.price || "0")));
+          fd.set("old_price", f.old_price ? String(toRial(f.old_price)) : "");
+          if (hadWeight) { fd.set("price_per_kg", ""); fd.set("weight_kg", ""); }
+        }
         fd.set("is_available", String(f.is_available));
         fd.set("is_active", String(f.is_active));
       }
@@ -213,10 +232,27 @@ export function ProductForm({ product, featured, canCats = false, onClose }: { p
             قیمت خرید را هنگام ثبت فاکتور خرید وارد کنید.
           </p>
         ) : (<>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-4" checked={weighted} onChange={(e) => { setWeighted(e.target.checked); if (e.target.checked && f.unit === "piece") setF({ ...f, unit: "kg" }); }} /> کالای وزنی است (برنج، شکر، حبوبات…): قیمت از روی قیمت هر کیلو حساب شود</label>
+          {weighted && (
+            <div className="space-y-3 rounded-xl border border-brand/40 bg-brand-soft/30 p-3 sm:col-span-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="قیمت هر کیلو" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
+                <Field label="وزن بسته (کیلوگرم)" error={err.weight_kg} hint="مثلا ۱۰ یا ۲٫۵"><Input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} dir="ltr" className="text-left" /></Field>
+                <Field label="تخفیف (٪)" hint="۰ = بدون تخفیف"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>
+              </div>
+              <dl className="grid grid-cols-2 gap-2 text-center">
+                <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت محصول (مصرف‌کننده)</dt><dd className="font-bold tabular">{weightOk ? toman(listRial) : "—"}</dd></div>
+                <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت فروش{dPct > 0 ? ` (${num(dPct)}٪ تخفیف)` : ""}</dt><dd className="font-bold tabular text-brand">{weightOk ? toman(saleRial) : "—"}</dd></div>
+              </dl>
+              <p className="text-xs leading-6 text-muted">قیمت محصول = قیمت هر کیلو × وزن. اگر قیمت یا وزن را بعداً عوض کنید، قیمت‌ها دوباره از همین فرمول حساب می‌شوند.</p>
+            </div>
+          )}
+          {!weighted && <>
           <Field label={featured ? "قیمت فروش" : "قیمت"} error={err.price}><PriceInput value={f.price} onChange={(v) => setF({ ...f, price: v })} /></Field>
           <Field label={featured ? "قیمت مصرف‌کننده" : "قیمت پیش از تخفیف"} hint={featured ? "قیمت مرجع؛ مشتری تفاوتش با قیمت فروش را به‌عنوان تخفیف می‌بیند" : "اختیاری؛ خط‌خورده نمایش داده می‌شود"} error={err.old_price}>
             <PriceInput value={f.old_price} onChange={(v) => setF({ ...f, old_price: v })} />
           </Field>
+          </>}
         </>)}
         <Field label="واحد"><Select value={f.unit} onChange={set("unit")}>{UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="دسته" hint={canCats ? undefined : "دسته‌ی دلخواه را مدیر فروشگاه یا سرپرست فروش تعریف می‌کند."}>

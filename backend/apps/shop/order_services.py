@@ -218,10 +218,8 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         # مالیات، هزینه ارسال و شماره فاکتور فقط برای فروشگاه ویژه (طبق تنظیمات مالی خودش)
         fin = inventory.get_settings(store)
         tax = round(goods * fin.vat_percent / 100)
-        if delivery == Order.Delivery.DELIVERY and fin.delivery_fee and (
-            fin.free_delivery_over is None or goods < fin.free_delivery_over
-        ):
-            fee = fin.delivery_fee
+        if delivery == Order.Delivery.DELIVERY:
+            fee = delivery_mod.fee_for(fin, goods)
         order.invoice_no = inventory.next_invoice_no(store)
     order.discount, order.tax, order.delivery_fee = discount, tax, fee
     order.coupon, order.coupon_code, order.coupon_discount = coupon, coupon.code if coupon else "", coupon_discount

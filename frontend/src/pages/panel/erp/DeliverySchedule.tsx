@@ -15,7 +15,7 @@ type Win = { weekday: number; start: string; end: string; capacity: number; is_a
 type Brief = { id: number; code: string; customer_name: string; customer_phone: string; items: number | null; total: number | null; payment: string; paid: boolean | null; note: string; status: string; status_display: string; address: string; delivery_date: string | null; delivery_start: string | null; delivery_end: string | null; schedule_note: string };
 type Overview = {
   enabled: boolean; can_manage: boolean;
-  config: { lead_minutes: number; days_ahead: number; open_time: string; close_time: string; slot_mode: "choose" | "auto"; open_delivery: "asap" | "slots"; asap_minutes: number; delivery_fee: number; free_delivery_over: number | null; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
+  config: { lead_minutes: number; days_ahead: number; open_time: string; close_time: string; slot_mode: "choose" | "auto"; open_delivery: "asap" | "slots"; asap_minutes: number; delivery_fee: number; free_delivery_over: number | null; delivery_tiers: { from: number; percent: number }[]; windows: Win[]; closures: { id: number; date: string; note: string }[]; weekdays: string[] };
   board: ({ unscheduled: Brief[]; overdue: Brief[] } & Partial<{ date: string; weekday: string; closed: boolean; closed_note: string; total: number; slots: { start: string; end: string; capacity: number | null; custom: boolean; orders: Brief[] }[] }>)[];
 };
 // ترتیب نمایش هفته‌ی ایرانی: شنبه تا جمعه (weekday پایتون: دوشنبه=۰ … یکشنبه=۶)
@@ -205,6 +205,32 @@ export function PickedSheet({ id, onClose }: { id: number; onClose: () => void }
   return <OrderSheet order={q.data} canAct={canAct} unit={featured ? unit : null} isHead={!!user!.store?.is_head} onClose={onClose} />;
 }
 
+type TierRow = { from: string; percent: string };
+const tiersToRows = (t?: { from: number; percent: number }[]): TierRow[] => (t ?? []).map((x) => ({ from: String(toToman(x.from)), percent: String(x.percent) }));
+const rowsToTiers = (r: TierRow[]) => r.filter((x) => x.from && Number(x.percent) > 0).map((x) => ({ from: toIntRial(x.from), percent: Number(x.percent) }));
+
+/** پلکان تخفیف هزینه پیک: «از مبلغ … تا پله‌ی بعد … ٪ تخفیف»؛ بالاتر از سقف «ارسال رایگان» هم رایگان است. */
+function TierEditor({ rows, onChange, fee, freeOver }: { rows: TierRow[]; onChange: (r: TierRow[]) => void; fee: string; freeOver: string }) {
+  const set = (i: number, p: Partial<TierRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const feeN = Number(fee) || 0;
+  return (
+    <div className="space-y-2 rounded-xl bg-surface-2 p-3">
+      <div className="text-sm font-medium">پلکان تخفیف هزینه پیک (اختیاری)</div>
+      <p className="text-xs leading-6 text-muted">زیر اولین مبلغ، هزینه پیک کامل گرفته می‌شود. از هر مبلغ به بالا، درصد تخفیف همان پله اعمال می‌شود تا برسد به «ارسال رایگان برای خرید بالاتر از».</p>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-wrap items-end gap-2">
+          <div className="min-w-40 flex-1"><Field label={`از مبلغ (تومان)`}><PriceInput value={r.from} onChange={(v) => set(i, { from: v })} /></Field></div>
+          <div className="w-28"><Field label="درصد تخفیف"><Input type="number" min={1} max={99} value={r.percent} onChange={(e) => set(i, { percent: e.target.value })} dir="ltr" className="text-left" /></Field></div>
+          {feeN > 0 && Number(r.percent) > 0 && <span className="pb-3 text-xs text-muted">هزینه پیک: {toman(Math.round(feeN * (100 - Number(r.percent)) / 100) * 10)}</span>}
+          <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="mb-1 grid size-9 place-items-center rounded-lg bg-surface text-danger" aria-label="حذف پله">×</button>
+        </div>
+      ))}
+      {rows.length < 4 && <button type="button" onClick={() => onChange([...rows, { from: "", percent: rows.length ? String(Math.min(95, Number(rows[rows.length - 1].percent || 0) + 20)) : "50" }])} className="text-sm text-brand">+ افزودن پله‌ی تخفیف</button>}
+      {!freeOver && rows.length > 0 && <p className="text-xs text-warn">برای اینکه بالاترین پله رایگان شود، «ارسال رایگان برای خرید بالاتر از» را هم پر کنید.</p>}
+    </div>
+  );
+}
+
 function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
   const qc = useQueryClient(); const toast = useToast();
   const [wins, setWins] = useState<Win[]>(o.config.windows.map((w) => ({ ...w })));
@@ -217,6 +243,7 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
   const [asapMin, setAsapMin] = useState(String(o.config.asap_minutes ?? 60));
   const [fee, setFee] = useState(o.config.delivery_fee ? String(toToman(o.config.delivery_fee)) : "");
   const [freeOver, setFreeOver] = useState(o.config.free_delivery_over ? String(toToman(o.config.free_delivery_over)) : "");
+  const [tiers, setTiers] = useState<TierRow[]>(tiersToRows(o.config.delivery_tiers));
   const [cDate, setCDate] = useState(""); const [cNote, setCNote] = useState("");
   const [qDays, setQDays] = useState<number[]>([5, 6, 0, 1, 2]); const [qFrom, setQFrom] = useState("09:00"); const [qTo, setQTo] = useState("17:00");
   const [qLen, setQLen] = useState(120); const [qCap, setQCap] = useState(10);
@@ -231,7 +258,7 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
     mutationFn: () => api.put("/erp/delivery/config/", {
       lead_minutes: Number(lead), days_ahead: Number(ahead), windows: wins, slot_mode: mode,
       open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "", open_delivery: openDel, asap_minutes: Number(asapMin) || 60,
-      delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null,
+      delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null, delivery_tiers: rowsToTiers(tiers),
     }),
     onSuccess: () => { toast("تنظیمات ارسال ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
     onError: (e: Error) => toast(e.message, "danger"),
@@ -257,7 +284,8 @@ function ConfigSheet({ o, onClose }: { o: Overview; onClose: () => void }) {
           <Field label="هزینه ارسال" hint="خالی یا صفر = ارسال همیشه رایگان"><PriceInput value={fee} onChange={setFee} /></Field>
           <Field label="ارسال رایگان برای خرید بالاتر از" hint="خالی = همیشه هزینه ارسال گرفته می‌شود"><PriceInput value={freeOver} onChange={setFreeOver} /></Field>
         </div>
-        <p className="text-xs text-muted">مشتری قبل از ثبت سفارش می‌بیند تا چه مبلغی ارسال رایگان است و اگر کمتر باشد چقدر هزینه ارسال می‌دهد.</p>
+        <TierEditor rows={tiers} onChange={setTiers} fee={fee} freeOver={freeOver} />
+        <p className="text-xs text-muted">مشتری قبل از ثبت سفارش می‌بیند هزینه ارسال سفارشش چقدر است و با چه مبلغ خرید بیشتر تخفیف یا ارسال رایگان می‌گیرد.</p>
       </div>
       <div className="mb-3 space-y-3 rounded-xl border border-line p-3">
         <div className="text-sm font-semibold">ساعت فعالیت فروشگاه</div>
@@ -346,7 +374,7 @@ function HoursSummary({ c }: { c: Overview["config"] }) {
       <span>زمان تحویل بعد از ساعت کار: <b>{c.slot_mode === "auto" ? "خودکار بر اساس ترتیب سفارش" : "انتخاب مشتری"}</b></span>
       {c.open_time && <span>در ساعت کار: <b>{c.open_delivery === "slots" ? "بازه‌ی مشخص" : `ارسال فوری (حدود ${num(c.asap_minutes)} دقیقه)`}</b></span>}
       {c.windows.some((w) => w.is_active && w.outside_hours) && <span className="w-full rounded-lg bg-warn-soft p-2 text-xs leading-6 text-warn">بعضی بازه‌ها بیرون از ساعت فعالیت‌اند و به مشتری نشان داده نمی‌شوند. از «تنظیم زمان تحویل» اصلاحشان کنید.</span>}
-      <span>هزینه ارسال: <b>{c.delivery_fee ? toman(c.delivery_fee) : "رایگان"}</b>{c.delivery_fee > 0 && c.free_delivery_over ? <> · رایگان بالای <b>{toman(c.free_delivery_over)}</b></> : null}</span>
+      <span>هزینه ارسال: <b>{c.delivery_fee ? toman(c.delivery_fee) : "رایگان"}</b>{c.delivery_fee > 0 && c.delivery_tiers?.map((t) => <span key={t.from}> · از <b>{toman(t.from)}</b> {fa(String(t.percent))}٪ تخفیف</span>)}{c.delivery_fee > 0 && c.free_delivery_over ? <> · رایگان بالای <b>{toman(c.free_delivery_over)}</b></> : null}</span>
     </Card>
   );
 }
@@ -375,6 +403,7 @@ function SimpleSetup({ o, onClose, onAdvanced }: { o: Overview; onClose: () => v
   const [asapMin, setAsapMin] = useState(String(c.asap_minutes ?? 60));
   const [fee, setFee] = useState(c.delivery_fee ? String(toToman(c.delivery_fee)) : "");
   const [freeOver, setFreeOver] = useState(c.free_delivery_over ? String(toToman(c.free_delivery_over)) : "");
+  const [tiers, setTiers] = useState<TierRow[]>(tiersToRows(c.delivery_tiers));
   const setBand = (i: number, p: Partial<Band>) => setBands(bands.map((b, j) => (j === i ? { ...b, ...p } : b)));
   const addBand = () => { const last = bands[bands.length - 1]; const st = last ? last.end : "10:00"; setBands([...bands, { start: st, end: addMin(st, 120), capacity: last?.capacity ?? 20 }]); };
   const badBand = bands.some((b) => !b.start || !b.end || b.end <= b.start);
@@ -386,7 +415,7 @@ function SimpleSetup({ o, onClose, onAdvanced }: { o: Overview; onClose: () => v
     mutationFn: () => api.put("/erp/delivery/config/", {
       lead_minutes: c.lead_minutes, days_ahead: Math.max(c.days_ahead, 3), slot_mode: mode,
       open_time: hasHours ? openT : "", close_time: hasHours ? closeT : "", open_delivery: openDel, asap_minutes: Number(asapMin) || 60,
-      delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null,
+      delivery_fee: toIntRial(fee || "0"), free_delivery_over: freeOver ? toIntRial(freeOver) : null, delivery_tiers: rowsToTiers(tiers),
       windows: uniform ? days.flatMap((d) => bands.map((b) => ({ weekday: d, ...b, is_active: true }))) : wins,
     }),
     onSuccess: () => { toast("تنظیمات ذخیره شد"); qc.invalidateQueries({ queryKey: ["delivery"] }); onClose(); },
@@ -477,6 +506,9 @@ function SimpleSetup({ o, onClose, onAdvanced }: { o: Overview; onClose: () => v
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="هزینه ارسال (تومان)" hint="خالی = ارسال رایگان"><PriceInput value={fee} onChange={setFee} /></Field>
             <Field label="ارسال رایگان برای خرید بالاتر از (تومان)" hint="خالی = همیشه هزینه ارسال گرفته می‌شود"><PriceInput value={freeOver} onChange={setFreeOver} /></Field>
+          </div>
+          <div className="mt-3">
+            <TierEditor rows={tiers} onChange={setTiers} fee={fee} freeOver={freeOver} />
           </div>
         </Step>
 

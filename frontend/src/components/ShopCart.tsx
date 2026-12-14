@@ -26,7 +26,7 @@ type SlotDay = { date: string; weekday: string; slots: { start: string; end: str
 export type Slot = { date: string; start: string };
 type SlotData = {
   enabled: boolean; days: SlotDay[]; open_time?: string | null; close_time?: string | null; is_open?: boolean; mode?: "choose" | "auto";
-  preview?: { date: string; start: string; end: string } | null; delivery_fee?: number; free_delivery_over?: number | null;
+  preview?: { date: string; start: string; end: string } | null; delivery_fee?: number; free_delivery_over?: number | null; delivery_tiers?: { from: number; percent: number }[];
   asap?: boolean; asap_minutes?: number;
 };
 const useSlotData = (storeId: number, enabled = true) =>
@@ -198,7 +198,19 @@ export default function ShopCart({
   const needSlot = !!featured && !!slotsOn && f.delivery === "delivery" && (slotData?.asap ? false : autoMode ? !slotData?.preview : !slot);
   const feeBase = slotData?.delivery_fee ?? 0;
   const freeOver = slotData?.free_delivery_over ?? null;
-  const shipFee = featured && f.delivery === "delivery" && feeBase > 0 && (freeOver == null || total < freeOver) ? feeBase : 0;
+  const feeAt = (g: number) => {
+    if (freeOver != null && g >= freeOver) return 0;
+    let pct = 0;
+    for (const t of [...(slotData?.delivery_tiers ?? [])].sort((a, b) => a.from - b.from)) if (g >= t.from) pct = t.percent;
+    return Math.round(feeBase * (100 - pct) / 100 / 10) * 10;
+  };
+  const shipFee = featured && f.delivery === "delivery" && feeBase > 0 ? feeAt(total) : 0;
+  // پله‌ی بعدی که با خرید بیشتر به آن می‌رسد (تخفیف بیشتر یا رایگان)
+  const nextStep = (() => {
+    if (!featured || f.delivery !== "delivery" || feeBase <= 0 || !shipFee) return null;
+    const steps = [...(slotData?.delivery_tiers ?? []).map((t) => t.from), ...(freeOver != null ? [freeOver] : [])].filter((v) => v > total).sort((a, b) => a - b);
+    return steps.length ? { need: steps[0] - total, fee: feeAt(steps[0]) } : null;
+  })();
   const walletShort = f.payment_method === "wallet" && wallet.data && balance < total * 1;
 
   if (!count && !done) return null;
@@ -296,9 +308,11 @@ export default function ShopCart({
               <b className={cx("tabular", shipFee ? "" : "text-ok")}>{shipFee ? toman(shipFee) : "رایگان"}</b>
             </div>
           )}
-          {featured && f.delivery === "delivery" && feeBase > 0 && freeOver != null && (
+          {featured && f.delivery === "delivery" && feeBase > 0 && (freeOver != null || !!slotData?.delivery_tiers?.length) && (
             <p className={cx("mt-1 text-[11px] leading-5", shipFee ? "text-brand" : "text-ok")}>
-              {shipFee ? `با ${toman(freeOver - total)} خرید بیشتر، ارسال رایگان می‌شود (ارسال رایگان برای خرید بالاتر از ${toman(freeOver)}).` : "ارسال این سفارش رایگان است."}
+              {!shipFee ? "ارسال این سفارش رایگان است."
+                : nextStep ? `با ${toman(nextStep.need)} خرید بیشتر، ${nextStep.fee ? `هزینه پیک می‌شود ${toman(nextStep.fee)}` : "ارسال رایگان می‌شود"}.`
+                : null}
             </p>
           )}
         </div>

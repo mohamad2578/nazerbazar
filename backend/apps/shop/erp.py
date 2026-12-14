@@ -22,6 +22,8 @@ class StoreSettings(TimeStamped):
     vat_percent = models.PositiveSmallIntegerField("مالیات بر ارزش افزوده (٪)", default=0)
     delivery_fee = models.PositiveBigIntegerField("هزینه ارسال با پیک (ریال)", default=0)
     free_delivery_over = models.PositiveBigIntegerField("ارسال رایگان برای خرید بالاتر از (ریال)", null=True, blank=True)
+    # پلکان تخفیف هزینه پیک: [{"from": ریال, "percent": ۱..۹۹}] مرتب صعودی؛ بالاتر از free_delivery_over رایگان است
+    delivery_tiers = models.JSONField("پلکان تخفیف هزینه ارسال", default=list, blank=True)
     # مشخصات فاکتور
     economic_code = models.CharField("کد اقتصادی", max_length=20, blank=True)
     national_id = models.CharField("شناسه ملی / کد ملی", max_length=20, blank=True)

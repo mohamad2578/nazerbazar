@@ -412,6 +412,24 @@ class StaffUnitTests(Base):
         body = {"lead_minutes": 0, "days_ahead": 2, "windows": wd, **kw}
         return self.c(self.u["sales"]).put("/api/erp/delivery/config/", body, format="json")
 
+    def test_delivery_fee_tiers(self):
+        from apps.shop import delivery, inventory
+
+        tiers = [{"from": 2_000_000, "percent": 50}, {"from": 4_000_000, "percent": 70}]
+        r = self._windows(delivery_fee=400_000, free_delivery_over=6_000_000, delivery_tiers=tiers)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["delivery_tiers"], tiers)
+        fin = inventory.get_settings(self.fs)
+        got = [delivery.fee_for(fin, g) for g in (1_000_000, 1_999_990, 2_000_000, 3_999_990, 4_000_000, 5_999_990, 6_000_000, 9_000_000)]
+        self.assertEqual(got, [400_000, 400_000, 200_000, 200_000, 120_000, 120_000, 0, 0])
+        # پله‌ها باید صعودی باشند و زیر سقف رایگان
+        for bad in ([{"from": 2_000_000, "percent": 50}, {"from": 4_000_000, "percent": 40}],   # درصد باید با مبلغ بالا برود
+                    [{"from": 7_000_000, "percent": 50}], [{"from": 1_000_000, "percent": 100}], [{"from": "x", "percent": 5}]):
+            self.assertEqual(self._windows(delivery_fee=400_000, free_delivery_over=6_000_000, delivery_tiers=bad).status_code, 400, bad)
+        # بدون پله همان رفتار قبلی
+        self._windows(delivery_fee=400_000, free_delivery_over=6_000_000, delivery_tiers=[])
+        self.assertEqual([delivery.fee_for(inventory.get_settings(self.fs), g) for g in (1_000_000, 6_000_000)], [400_000, 0])
+
     def _slot_order(self, day, start, user=None):
         body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
                 "lng": "48.5", "payment_method": "online", "delivery_date": day, "delivery_start": start}

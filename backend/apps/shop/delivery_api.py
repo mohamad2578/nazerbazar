@@ -21,7 +21,7 @@ def _config(store) -> dict:
     return {
         "lead_minutes": fin.slot_lead_minutes, "days_ahead": fin.slot_days_ahead,
         "open_time": fin.open_time.strftime("%H:%M") if fin.open_time else "", "close_time": fin.close_time.strftime("%H:%M") if fin.close_time else "",
-        "slot_mode": fin.slot_mode, "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over,
+        "slot_mode": fin.slot_mode, "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over, "delivery_tiers": fin.delivery_tiers or [],
         "open_delivery": fin.open_delivery, "asap_minutes": fin.asap_minutes,
         "windows": [{"id": w.pk, "weekday": w.weekday, "start": w.start.strftime("%H:%M"), "end": w.end.strftime("%H:%M"),
                      "capacity": w.capacity, "is_active": w.is_active, "outside_hours": not delivery.in_hours(fin, w.start, w.end)}
@@ -105,14 +105,34 @@ def schedule_config(request):
         raise ValidationError({"delivery_fee": "مبلغ نامعتبر است."})
     if not 0 <= fee <= 10_000_000_000 or (free_over is not None and not 0 < free_over <= 10_000_000_000_000):
         raise ValidationError({"delivery_fee": "مبلغ هزینه ارسال یا سقف ارسال رایگان نامعتبر است."})
+    raw_tiers = d.get("delivery_tiers") or []
+    if not isinstance(raw_tiers, list) or len(raw_tiers) > 5:
+        raise ValidationError({"delivery_tiers": "پلکان تخفیف نامعتبر است."})
+    tiers = []
+    try:
+        for t in raw_tiers:
+            tiers.append({"from": int(t["from"]), "percent": int(t["percent"])})
+    except (TypeError, ValueError, KeyError):
+        raise ValidationError({"delivery_tiers": "مبلغ یا درصد پله‌ها نامعتبر است."})
+    tiers.sort(key=lambda t: t["from"])
+    prev_from, prev_pct = 0, 0
+    for t in tiers:
+        if not 0 < t["from"] <= 10_000_000_000_000 or not 1 <= t["percent"] <= 99:
+            raise ValidationError({"delivery_tiers": "درصد تخفیف هر پله بین ۱ تا ۹۹ و مبلغ آن مثبت باشد (رایگان با «ارسال رایگان از» تعیین می‌شود)."})
+        if t["from"] <= prev_from or t["percent"] <= prev_pct:
+            raise ValidationError({"delivery_tiers": "پله‌ها باید با بالا رفتن مبلغ، مبلغ و درصد تخفیف بیشتری داشته باشند."})
+        prev_from, prev_pct = t["from"], t["percent"]
+    if tiers and free_over is not None and tiers[-1]["from"] >= free_over:
+        raise ValidationError({"delivery_tiers": "مبلغ پله‌های تخفیف باید کمتر از مبلغ «ارسال رایگان از» باشد."})
     with transaction.atomic():
         fin = inventory.get_settings(store)
+        fin.delivery_tiers = tiers
         fin.slot_lead_minutes, fin.slot_days_ahead = lead, ahead
         fin.open_time, fin.close_time, fin.slot_mode = opens, closes, mode
         fin.open_delivery, fin.asap_minutes = open_delivery, asap_min
         fin.delivery_fee, fin.free_delivery_over = fee, free_over
         fin.save(update_fields=["slot_lead_minutes", "slot_days_ahead", "open_time", "close_time", "slot_mode", "open_delivery", "asap_minutes",
-                                "delivery_fee", "free_delivery_over", "updated_at"])
+                                "delivery_fee", "free_delivery_over", "delivery_tiers", "updated_at"])
         DeliveryWindow.objects.filter(store=store).delete()
         DeliveryWindow.objects.bulk_create(clean)
     return Response(_config(store))

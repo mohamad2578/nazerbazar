@@ -130,6 +130,20 @@ def auto_pick(store, now=None) -> tuple[date_cls, time_cls, time_cls] | None:
     return None
 
 
+def fee_for(fin, goods: int) -> int:
+    """هزینه پیک برای مبلغ کالاها: زیر اولین پله کامل؛ هر پله درصد تخفیف خودش؛ از سقف ارسال رایگان به بالا صفر."""
+    fee = fin.delivery_fee or 0
+    if not fee:
+        return 0
+    if fin.free_delivery_over is not None and goods >= fin.free_delivery_over:
+        return 0
+    pct = 0
+    for t in sorted(fin.delivery_tiers or [], key=lambda x: x["from"]):
+        if goods >= t["from"]:
+            pct = t["percent"]
+    return round(fee * (100 - pct) / 100 / 10) * 10
+
+
 def info(store, now=None) -> dict:
     """اطلاعات نمایش به مشتری: ساعت کار، شیوه‌ی زمان‌بندی، پیش‌نمایش زمان تحویل و هزینه‌ی ارسال."""
     now = now or timezone.localtime()
@@ -144,7 +158,7 @@ def info(store, now=None) -> dict:
             preview = {"date": p[0].isoformat(), "start": t(p[1]), "end": t(p[2])}
     return {"open_time": t(fin.open_time), "close_time": t(fin.close_time), "is_open": opened, "mode": fin.slot_mode, "preview": preview,
             "asap": asap, "asap_minutes": fin.asap_minutes, "open_delivery": fin.open_delivery,
-            "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over}
+            "delivery_fee": fin.delivery_fee, "free_delivery_over": fin.free_delivery_over, "delivery_tiers": fin.delivery_tiers or []}
 
 
 def claim(store, date_value, start_value) -> tuple[date_cls, time_cls, time_cls]:

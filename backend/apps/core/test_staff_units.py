@@ -707,6 +707,24 @@ class StaffUnitTests(Base):
         pub = [p for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data if p["id"] == pid][0]
         self.assertEqual((pub["price_per_kg"], pub["weight_kg"]), (1_000_000, "10.000"))
 
+    def test_pick_receipt_shows_total_but_never_to_warehouse(self):
+        self._buy()
+        self._windows()
+        day = self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"][-1]["date"]
+        oid = self._slot_order(day, "15:00").data["id"]
+        from apps.shop.orders import Order
+        Order.objects.filter(pk=oid).update(status="preparing")        # پس از تایید فروش؛ پیش از آن انبار سفارش را نمی‌بیند
+        for who in ("manager", "sales", "warehouse"):
+            cl = self.c(self.owner if who == "manager" else self.u[who])
+            d = cl.get(f"/api/orders/{oid}/documents/", {"kind": "warehouse"})
+            self.assertEqual(d.status_code, 200, (who, d.data))
+            if who == "warehouse":
+                self.assertNotIn("money", d.data)
+                self.assertFalse({"total", "price", "payment_method_display"} & set(d.data))
+                self.assertFalse(any("price" in i or "line_total" in i for i in d.data["items"]))
+            else:
+                self.assertGreater(d.data["money"]["total"], 0)
+
     def test_purchasing_exports(self):
         today = timezone.localdate()
         self._buy()

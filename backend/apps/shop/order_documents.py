@@ -41,7 +41,7 @@ def build(order: Order, user, kind: str) -> dict:
 
     items = list(order.items.select_related("product"))
     if kind == "warehouse":
-        return {
+        doc = {
             "kind": "warehouse", "code": order.code, "invoice_no": order.invoice_no, "created_at": order.created_at,
             "approved_at": order.approved_at, "status": order.status, "status_display": order.get_status_display(),
             "delivery": order.delivery, "delivery_display": order.get_delivery_display(),
@@ -58,6 +58,10 @@ def build(order: Order, user, kind: str) -> dict:
             } for it in items],
             "total_qty": sum(it.quantity for it in items),
         }
+        if unit != "warehouse":        # انبار هیچ مبلغی نمی‌بیند؛ مدیر و فروش جمع مبلغ سفارش را روی فیش اقلام (برای پیک/تحویل) می‌بینند
+            doc["money"] = {"total": order.total, "payment_method_display": order.get_payment_method_display(),
+                            "payment_status": order.payment_status, "payment_status_display": order.get_payment_status_display()}
+        return doc
 
     show_cost = staff.can_see_cost(user)
     goods = sum(it.price * it.quantity for it in items)

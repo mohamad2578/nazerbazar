@@ -216,6 +216,7 @@ export type WarehouseDoc = {
   code: string; invoice_no: string; created_at: string; approved_at: string | null; status_display: string; delivery_display: string;
   customer_name: string; customer_phone: string; address: string; note: string; store_name: string; total_qty: number;
   items: { name: string; quantity: number; unit_display: string; sku: string; shelf: string; brand: string; bundle_name: string; stock: number | null; expiry_date?: string | null; batch_no?: string }[];
+  money?: { total: number; payment_method_display: string; payment_status: string; payment_status_display: string };
 };
 
 /** برگ آماده‌سازی انبار: بدون هیچ قیمتی؛ با محل قفسه، کد کالا و نزدیک‌ترین انقضا برای برداشتن بسته. */
@@ -350,6 +351,8 @@ export function printPickReceipt(d: WarehouseDoc): boolean {
   <div class="sm">${esc(d.delivery_display)}${d.address ? ` — ${esc(d.address)}` : ""}</div><hr>
   ${items}<hr>
   <div class="row b"><span>تعداد اقلام</span><span class="num">${faNum(d.items.length)} (جمع ${faNum(d.total_qty)})</span></div>
+  ${d.money ? `<div class="sm">${esc(d.money.payment_method_display)} · <b>${d.money.payment_status === "paid" ? "پرداخت‌شده" : "پرداخت‌نشده"}</b></div>
+  <div class="row grand"><span>جمع مبلغ سفارش (تومان)</span><span class="num">${t(d.money.total)}</span></div>` : ""}
   ${d.note ? `<div class="sm" style="margin-top:2px">توضیح مشتری: ${esc(d.note)}</div>` : ""}
   <div style="height:5mm"></div>`);
 }

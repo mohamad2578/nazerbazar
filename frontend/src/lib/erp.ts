@@ -269,14 +269,17 @@ export function printFinanceCopy(d: FinanceDoc, storeName: string): boolean {
 
 // ───────────────────────────── فیش حرارتی (پرینتر رسید ۸۰ یا ۵۸ میلی‌متری، مثل میوا) ─────────────────────────────
 const RC_CSS = `
- *{box-sizing:border-box} body{font-family:Tahoma,Vazirmatn,sans-serif;margin:0;color:#000;background:#fff;font-size:12px;line-height:1.6}
+ *{box-sizing:border-box} body{font-family:Tahoma,Vazirmatn,sans-serif;margin:0;color:#000;background:#fff;font-size:11px;line-height:1.35}
  .tools{background:#f3f4f6;padding:8px;text-align:center;font-size:12px} .tools button,.tools select{font-family:inherit;padding:5px 12px;margin:2px}
- .rc{margin:0 auto;padding:2mm 1mm} .c{text-align:center} .b{font-weight:700} .big{font-size:15px} .sm{font-size:10.5px}
- hr{border:0;border-top:1px dashed #000;margin:5px 0}
- .row{display:flex;justify-content:space-between;gap:6px} .num{direction:ltr;unicode-bidi:embed;white-space:nowrap}
- .it{padding:3px 0;border-bottom:1px dotted #999} .it .nm{font-weight:700}
- .tot .row{padding:1px 0} .grand{font-size:14px;font-weight:700;border-top:1px solid #000;border-bottom:1px solid #000;padding:3px 0;margin-top:3px}
- .box{border:1px solid #000;padding:3px 5px;margin-top:4px}
+ .rc{margin:0 auto;padding:1mm 0} .c{text-align:center} .b{font-weight:700} .big{font-size:14px} .sm{font-size:9.5px} .mut{color:#333}
+ hr{border:0;border-top:1px dashed #000;margin:3px 0} hr.s{border-top:1px solid #000}
+ .row{display:flex;justify-content:space-between;gap:4px} .num{direction:ltr;unicode-bidi:embed;white-space:nowrap}
+ .th,.it{display:grid;grid-template-columns:1fr auto auto;gap:5px;align-items:start}
+ .th{font-weight:700;font-size:9.5px;border-bottom:1px solid #000;padding-bottom:1px}
+ .it{padding:1.5px 0} .it .nm{overflow-wrap:anywhere} .it .q{white-space:nowrap;text-align:center;min-width:7mm} .it .t{text-align:left;min-width:14mm}
+ .sub{grid-column:1/-1;font-size:9px;color:#333;margin-top:-1px}
+ .tot .row{padding:0} .grand{font-size:13px;font-weight:700;border-top:1px solid #000;border-bottom:1px solid #000;padding:2px 0;margin-top:2px}
+ .box{border:1px solid #000;padding:2px 4px;margin-top:3px}
  @media print{.tools{display:none}}
 `;
 
@@ -303,44 +306,50 @@ function openReceipt(title: string, body: string): boolean {
 }
 
 const rrow = (a: string, b: string, cls = "") => `<div class="row ${cls}"><span>${a}</span><span class="num">${b}</span></div>`;
+const faDigits = (x: string) => x.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 
-/** فیش رسید مشتری: اقلام خریداری‌شده، جمع‌ها و مبلغ پرداختی روی کاغذ حرارتی. */
+/** فیش رسید مشتری به سبک فروشگاه‌های زنجیره‌ای: سرفیش، یک‌خطی‌های مشخصات، جدول فشرده‌ی اقلام، جمع‌ها و مبلغ نهایی. */
 export function printCustomerReceipt(o: InvoiceData): boolean {
   const s = o.seller;
-  const items = o.items.map((it) => `<div class="it"><div class="nm">${esc(it.name)}${it.bundle_name ? ` <span class="sm">(بسته ${esc(it.bundle_name)})</span>` : ""}</div>
-    ${rrow(`${faNum(it.quantity)} ${esc(it.unit_display)} × ${t(it.price)}`, t(it.line_total))}</div>`).join("");
+  const items = o.items.map((it) => `<div class="it"><span class="nm">${esc(it.name)}${it.bundle_name ? ` <span class="sm">(بسته)</span>` : ""}</span>
+    <span class="q num">${faNum(it.quantity)}</span><span class="t num">${t(it.line_total)}</span>
+    ${it.quantity > 1 || it.list_price > it.price ? `<span class="sub">${it.quantity > 1 ? `هر ${esc(it.unit_display)} ${t(it.price)}` : ""}${it.list_price > it.price ? ` · تخفیف ${t((it.list_price - it.price) * it.quantity)}` : ""}</span>` : ""}</div>`).join("");
   const goods = o.total - o.tax - o.delivery_fee;
   const paid = o.payment_status === "paid";
+  const slot = o.delivery_date ? `${faDigits(o.delivery_date.slice(5).replace("-", "/"))}${o.delivery_start ? ` ${faDigits(o.delivery_start.slice(0, 5))}${o.delivery_end ? ` تا ${faDigits(o.delivery_end.slice(0, 5))}` : ""}` : ""}` : "";
   return openReceipt(`فیش ${o.code}`, `
   <div class="c b big">${esc(s.name)}</div>
-  ${s.phone ? `<div class="c sm">تلفن: <span dir="ltr">${esc(s.phone)}</span></div>` : ""}
+  <div class="c sm mut">${[s.address, s.phone && `تلفن ${s.phone}`].filter(Boolean).map(esc).join(" · ")}</div>
+  <hr class="s">
+  <div class="row sm"><span>فاکتور <b class="num">${esc(o.invoice_no || o.code)}</b></span><span>${esc(dateTime(o.created_at))}</span></div>
+  <div class="sm">مشتری: <b>${esc(o.buyer.name)}</b> <span class="num">${esc(o.buyer.phone)}</span></div>
+  ${o.delivery === "delivery" && o.buyer.address ? `<div class="sm">${esc(o.buyer.address)}</div>` : ""}
+  <div class="sm">${esc(o.delivery_display)}${slot ? ` ${slot}` : ""} · ${esc(o.payment_method_display)} · <b>${paid ? "پرداخت‌شده" : "پرداخت‌نشده"}</b></div>
   <hr>
-  ${rrow("شماره", esc(o.invoice_no || o.code), "b")}${rrow("تاریخ", esc(dateTime(o.created_at)))}
-  <div>مشتری: ${esc(o.buyer.name)} <span class="num sm">${esc(o.buyer.phone)}</span></div>
-  ${o.buyer.address ? `<div class="sm">نشانی: ${esc(o.buyer.address)}</div>` : ""}
-  <div class="sm">${esc(o.delivery_display)} · ${esc(o.payment_method_display)}</div>
-  <hr>${items}
+  <div class="th"><span>کالا</span><span class="q">تعداد</span><span class="t">مبلغ (تومان)</span></div>
+  ${items}
+  <hr>
   <div class="tot">
-    ${o.savings ? rrow("تخفیف", t(o.savings)) : ""}${o.coupon_discount ? rrow(`کد تخفیف ${esc(o.coupon_code)}`, t(o.coupon_discount)) : ""}
+    ${o.savings ? rrow("جمع تخفیف", t(o.savings)) : ""}${o.coupon_discount ? rrow(`کد تخفیف ${esc(o.coupon_code)}`, t(o.coupon_discount)) : ""}
     ${rrow("جمع کالاها", t(goods))}${o.tax ? rrow("مالیات", t(o.tax)) : ""}${o.delivery_fee ? rrow("هزینه ارسال", t(o.delivery_fee)) : ""}
     <div class="row grand"><span>قابل پرداخت (تومان)</span><span class="num">${t(o.total)}</span></div>
   </div>
-  <div class="c b" style="margin-top:4px">${paid ? "پرداخت شده ✓" : "پرداخت نشده"}</div>
-  ${o.note ? `<div class="box sm">توضیح مشتری: ${esc(o.note)}</div>` : ""}
-  <hr><div class="c sm">${esc(s.footer || "از خرید شما سپاسگزاریم")}</div>
-  <div class="c sm">سامانه ناظر ۷۲۴</div><div style="height:8mm"></div>`);
+  ${o.note ? `<div class="sm" style="margin-top:2px">توضیح: ${esc(o.note)}</div>` : ""}
+  <div class="c sm mut" style="margin-top:3px">${esc(s.footer || "از خرید شما سپاسگزاریم")}</div>
+  <div style="height:5mm"></div>`);
 }
 
-/** فیش اقلام برای بسته‌بندی/تحویل به پیک: بدون قیمت، با قفسه و تعداد درشت. */
+/** فیش اقلام برای بسته‌بندی/تحویل به پیک: بدون قیمت؛ هر قلم یک خط با تعداد درشت و قفسه. */
 export function printPickReceipt(d: WarehouseDoc): boolean {
-  const items = d.items.map((it) => `<div class="it"><div class="nm">☐ ${esc(it.name)}</div>
-    ${rrow(`<b class="big">${faNum(it.quantity)}</b> ${esc(it.unit_display)}`, esc(it.shelf ? `قفسه ${it.shelf}` : ""))}</div>`).join("");
+  const items = d.items.map((it) => `<div class="it"><span class="nm">☐ ${esc(it.name)}${it.shelf ? ` <span class="sm">[${esc(it.shelf)}]</span>` : ""}</span>
+    <span class="q num b big">${faNum(it.quantity)}</span><span class="t sm">${esc(it.unit_display)}</span></div>`).join("");
   return openReceipt(`اقلام ${d.code}`, `
-  <div class="c b big">${esc(d.store_name)}</div><div class="c b">برگ اقلام سفارش</div><hr>
-  ${rrow("کد سفارش", esc(d.code), "b")}${rrow("زمان", esc(dateTime(d.created_at)))}
-  <div>گیرنده: ${esc(d.customer_name)} <span class="num sm">${esc(d.customer_phone)}</span></div>
-  <div class="sm">${esc(d.delivery_display)}${d.address ? ` — ${esc(d.address)}` : ""}</div><hr>${items}
-  <div class="row b" style="margin-top:4px"><span>تعداد اقلام</span><span class="num">${faNum(d.items.length)} (جمع ${faNum(d.total_qty)})</span></div>
-  ${d.note ? `<div class="box sm">توضیح مشتری: ${esc(d.note)}</div>` : ""}
-  <div style="height:8mm"></div>`);
+  <div class="c b big">${esc(d.store_name)}</div><div class="c b">برگ اقلام سفارش</div><hr class="s">
+  <div class="row sm"><span>کد <b class="num">${esc(d.code)}</b></span><span>${esc(dateTime(d.created_at))}</span></div>
+  <div class="sm">گیرنده: <b>${esc(d.customer_name)}</b> <span class="num">${esc(d.customer_phone)}</span></div>
+  <div class="sm">${esc(d.delivery_display)}${d.address ? ` — ${esc(d.address)}` : ""}</div><hr>
+  ${items}<hr>
+  <div class="row b"><span>تعداد اقلام</span><span class="num">${faNum(d.items.length)} (جمع ${faNum(d.total_qty)})</span></div>
+  ${d.note ? `<div class="sm" style="margin-top:2px">توضیح مشتری: ${esc(d.note)}</div>` : ""}
+  <div style="height:5mm"></div>`);
 }

@@ -5,7 +5,7 @@ import { Badge, Button, Card, Empty, Field, Loading, PageHeader, Segmented, Sele
 import { api, type Page } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { ago, dateTime, num, telLink, toman, webMapLink } from "../../lib/format";
-import { printFinanceCopy, printSalesInvoice, printWarehouseSlip, type FinanceDoc, type InvoiceData, type WarehouseDoc } from "../../lib/erp";
+import { printCustomerReceipt, printFinanceCopy, printPickReceipt, printSalesInvoice, printWarehouseSlip, type FinanceDoc, type InvoiceData, type WarehouseDoc } from "../../lib/erp";
 import { unitOf, type Unit } from "../../lib/units";
 import { ORDER_TONE, PAY_TONE, slotText, type OrderT } from "../../lib/orders";
 import { ScheduleBox } from "./erp/DeliverySchedule";
@@ -229,11 +229,17 @@ export function OrderSheet({ order: orderProp, canAct, unit, isHead, onClose }: 
             {unit !== "warehouse" && unit !== "purchasing" && (
               <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printSalesInvoice(await doc<InvoiceData>("customer")) || blocked(); }}>فاکتور مشتری</Button>
             )}
+            {unit !== "warehouse" && unit !== "purchasing" && (
+              <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printCustomerReceipt(await doc<InvoiceData>("customer")) || blocked(); }}>فیش مشتری</Button>
+            )}
             {unit !== "warehouse" && (
               <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printFinanceCopy(await doc<FinanceDoc>("finance"), order.store_name) || blocked(); }}>نسخه مالی</Button>
             )}
             {unit !== "accounting" && (
               <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printWarehouseSlip(await doc<WarehouseDoc>("warehouse")) || blocked(); }}>برگ انبار</Button>
+            )}
+            {unit !== "accounting" && (
+              <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { printPickReceipt(await doc<WarehouseDoc>("warehouse")) || blocked(); }}>فیش اقلام</Button>
             )}
           </div>
           {order.approved_at && <p className="text-xs text-muted">تایید واحد فروش: {dateTime(order.approved_at)}</p>}
@@ -242,6 +248,11 @@ export function OrderSheet({ order: orderProp, canAct, unit, isHead, onClose }: 
       ) : (
         <Button className="mt-3 w-full" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { const d = await api.get<InvoiceData>(`/orders/${order.id}/invoice/`); printSalesInvoice(d) || blocked(); }}>
           چاپ فاکتور
+        </Button>
+      )}
+      {!unit && (
+        <Button className="mt-2 w-full" variant="secondary" icon={<Printer className="size-4" />} onClick={async () => { const d = await api.get<InvoiceData>(`/orders/${order.id}/invoice/`); printCustomerReceipt(d) || blocked(); }}>
+          چاپ فیش (پرینتر رسید)
         </Button>
       )}
 

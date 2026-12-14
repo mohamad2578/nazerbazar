@@ -265,3 +265,82 @@ export function printFinanceCopy(d: FinanceDoc, storeName: string): boolean {
   ${d.finance_note ? `<div class="words">یادداشت مالی: ${esc(d.finance_note)}</div>` : ""}
   <div class="sign"><div>مهر واحد فروش</div><div>مهر واحد مالی</div></div>`);
 }
+
+
+// ───────────────────────────── فیش حرارتی (پرینتر رسید ۸۰ یا ۵۸ میلی‌متری، مثل میوا) ─────────────────────────────
+const RC_CSS = `
+ *{box-sizing:border-box} body{font-family:Tahoma,Vazirmatn,sans-serif;margin:0;color:#000;background:#fff;font-size:12px;line-height:1.6}
+ .tools{background:#f3f4f6;padding:8px;text-align:center;font-size:12px} .tools button,.tools select{font-family:inherit;padding:5px 12px;margin:2px}
+ .rc{margin:0 auto;padding:2mm 1mm} .c{text-align:center} .b{font-weight:700} .big{font-size:15px} .sm{font-size:10.5px}
+ hr{border:0;border-top:1px dashed #000;margin:5px 0}
+ .row{display:flex;justify-content:space-between;gap:6px} .num{direction:ltr;unicode-bidi:embed;white-space:nowrap}
+ .it{padding:3px 0;border-bottom:1px dotted #999} .it .nm{font-weight:700}
+ .tot .row{padding:1px 0} .grand{font-size:14px;font-weight:700;border-top:1px solid #000;border-bottom:1px solid #000;padding:3px 0;margin-top:3px}
+ .box{border:1px solid #000;padding:3px 5px;margin-top:4px}
+ @media print{.tools{display:none}}
+`;
+
+/** پنجره‌ی چاپ فیش: عرض کاغذ (۸۰ یا ۵۸) و «چاپ خودکار» در مرورگر ذخیره می‌شود. */
+function openReceipt(title: string, body: string): boolean {
+  const w = window.open("", "_blank", "width=420,height=700");
+  if (!w) return false;
+  w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style id="pg"></style><style>${RC_CSS}</style></head><body>
+<div class="tools">عرض کاغذ: <select id="mm"><option value="80">۸۰ میلی‌متر</option><option value="58">۵۸ میلی‌متر</option></select>
+<label><input type="checkbox" id="auto"> چاپ خودکار</label> <button onclick="window.print()">چاپ فیش</button></div>
+<div class="rc" id="rc">${body}</div>
+<script>
+ var K="nb.receipt.mm",A="nb.receipt.auto",mm=localStorage.getItem(K)==="58"?58:80;
+ function apply(){document.getElementById("pg").textContent="@page{size:"+mm+"mm auto;margin:0}";document.getElementById("rc").style.width=(mm-6)+"mm";document.getElementById("mm").value=String(mm)}
+ apply();
+ document.getElementById("mm").onchange=function(e){mm=+e.target.value;localStorage.setItem(K,String(mm));apply()};
+ var au=document.getElementById("auto");au.checked=localStorage.getItem(A)==="1";
+ au.onchange=function(){localStorage.setItem(A,au.checked?"1":"0")};
+ window.onload=function(){if(au.checked)setTimeout(function(){window.print()},300)};
+</script></body></html>`);
+  w.document.close();
+  return true;
+}
+
+const rrow = (a: string, b: string, cls = "") => `<div class="row ${cls}"><span>${a}</span><span class="num">${b}</span></div>`;
+
+/** فیش رسید مشتری: اقلام خریداری‌شده، جمع‌ها و مبلغ پرداختی روی کاغذ حرارتی. */
+export function printCustomerReceipt(o: InvoiceData): boolean {
+  const s = o.seller;
+  const items = o.items.map((it) => `<div class="it"><div class="nm">${esc(it.name)}${it.bundle_name ? ` <span class="sm">(بسته ${esc(it.bundle_name)})</span>` : ""}</div>
+    ${rrow(`${faNum(it.quantity)} ${esc(it.unit_display)} × ${t(it.price)}`, t(it.line_total))}</div>`).join("");
+  const goods = o.total - o.tax - o.delivery_fee;
+  const paid = o.payment_status === "paid";
+  return openReceipt(`فیش ${o.code}`, `
+  <div class="c b big">${esc(s.name)}</div>
+  ${s.phone ? `<div class="c sm">تلفن: <span dir="ltr">${esc(s.phone)}</span></div>` : ""}
+  <hr>
+  ${rrow("شماره", esc(o.invoice_no || o.code), "b")}${rrow("تاریخ", esc(dateTime(o.created_at)))}
+  <div>مشتری: ${esc(o.buyer.name)} <span class="num sm">${esc(o.buyer.phone)}</span></div>
+  ${o.buyer.address ? `<div class="sm">نشانی: ${esc(o.buyer.address)}</div>` : ""}
+  <div class="sm">${esc(o.delivery_display)} · ${esc(o.payment_method_display)}</div>
+  <hr>${items}
+  <div class="tot">
+    ${o.savings ? rrow("تخفیف", t(o.savings)) : ""}${o.coupon_discount ? rrow(`کد تخفیف ${esc(o.coupon_code)}`, t(o.coupon_discount)) : ""}
+    ${rrow("جمع کالاها", t(goods))}${o.tax ? rrow("مالیات", t(o.tax)) : ""}${o.delivery_fee ? rrow("هزینه ارسال", t(o.delivery_fee)) : ""}
+    <div class="row grand"><span>قابل پرداخت (تومان)</span><span class="num">${t(o.total)}</span></div>
+  </div>
+  <div class="c b" style="margin-top:4px">${paid ? "پرداخت شده ✓" : "پرداخت نشده"}</div>
+  ${o.note ? `<div class="box sm">توضیح مشتری: ${esc(o.note)}</div>` : ""}
+  <hr><div class="c sm">${esc(s.footer || "از خرید شما سپاسگزاریم")}</div>
+  <div class="c sm">سامانه ناظر ۷۲۴</div><div style="height:8mm"></div>`);
+}
+
+/** فیش اقلام برای بسته‌بندی/تحویل به پیک: بدون قیمت، با قفسه و تعداد درشت. */
+export function printPickReceipt(d: WarehouseDoc): boolean {
+  const items = d.items.map((it) => `<div class="it"><div class="nm">☐ ${esc(it.name)}</div>
+    ${rrow(`<b class="big">${faNum(it.quantity)}</b> ${esc(it.unit_display)}`, esc(it.shelf ? `قفسه ${it.shelf}` : ""))}</div>`).join("");
+  return openReceipt(`اقلام ${d.code}`, `
+  <div class="c b big">${esc(d.store_name)}</div><div class="c b">برگ اقلام سفارش</div><hr>
+  ${rrow("کد سفارش", esc(d.code), "b")}${rrow("زمان", esc(dateTime(d.created_at)))}
+  <div>گیرنده: ${esc(d.customer_name)} <span class="num sm">${esc(d.customer_phone)}</span></div>
+  <div class="sm">${esc(d.delivery_display)}${d.address ? ` — ${esc(d.address)}` : ""}</div><hr>${items}
+  <div class="row b" style="margin-top:4px"><span>تعداد اقلام</span><span class="num">${faNum(d.items.length)} (جمع ${faNum(d.total_qty)})</span></div>
+  ${d.note ? `<div class="box sm">توضیح مشتری: ${esc(d.note)}</div>` : ""}
+  <div style="height:8mm"></div>`);
+}

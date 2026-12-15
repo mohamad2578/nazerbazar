@@ -7,7 +7,7 @@ import { api } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
 import { num, telLink, toman, toToman } from "../../../lib/format";
 import { toIntRial } from "../../../lib/erp";
-import { ORDER_TONE, slotText, type OrderT } from "../../../lib/orders";
+import { slotText, type OrderT } from "../../../lib/orders";
 import { unitOf } from "../../../lib/units";
 import { OrderSheet } from "../Orders";
 
@@ -87,14 +87,39 @@ export function ScheduleBox({ order }: { order: OrderT }) {
   );
 }
 
+/** رنگ هر مرحله‌ی سفارش در برنامه‌ی ارسال: نوار و زمینه‌ی رنگی تا سرپرست با یک نگاه بفهمد کار هر سفارش کجاست. (کلاس‌ها کامل نوشته شده‌اند تا Tailwind حذفشان نکند) */
+const STAGE: Record<string, { label: string; row: string; dot: string }> = {
+  awaiting_payment: { label: "منتظر پرداخت", row: "border-r-slate-400 bg-slate-400/10", dot: "bg-slate-400" },
+  new: { label: "جدید — منتظر تایید", row: "border-r-amber-500 bg-amber-500/15", dot: "bg-amber-500" },
+  confirmed: { label: "تایید شده — نوبت انبار", row: "border-r-sky-500 bg-sky-500/15", dot: "bg-sky-500" },
+  preparing: { label: "در حال آماده‌سازی", row: "border-r-violet-500 bg-violet-500/15", dot: "bg-violet-500" },
+  ready: { label: "آماده — منتظر پیک", row: "border-r-emerald-500 bg-emerald-500/15", dot: "bg-emerald-500" },
+  out_for_delivery: { label: "در مسیر مشتری", row: "border-r-fuchsia-500 bg-fuchsia-500/15", dot: "bg-fuchsia-500" },
+  delivered: { label: "تحویل شده", row: "border-r-stone-400 bg-stone-400/10", dot: "bg-stone-400" },
+  canceled: { label: "لغو شده", row: "border-r-red-500 bg-red-500/10", dot: "bg-red-500" },
+};
+
+/** راهنمای رنگ‌ها بالای برنامه‌ی ارسال */
+function StageLegend() {
+  return (
+    <Card className="flex flex-wrap items-center gap-x-4 gap-y-1.5 p-3 text-xs">
+      <span className="font-semibold">رنگ سفارش‌ها:</span>
+      {["new", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "canceled", "awaiting_payment"].map((k) => (
+        <span key={k} className="inline-flex items-center gap-1.5"><span className={cx("size-3 rounded-full", STAGE[k].dot)} />{STAGE[k].label}</span>
+      ))}
+    </Card>
+  );
+}
+
 /** یک سفارش در برنامه‌ی ارسال: خریدار، تلفن، نشانی، اقلام، مبلغ و وضعیت پرداخت */
 function OrderRow({ o, onPick }: { o: Brief; onPick: (o: Brief) => void }) {
+  const st = STAGE[o.status] ?? STAGE.delivered;
   return (
     <div role="button" tabIndex={0} onClick={() => onPick(o)} onKeyDown={(e) => e.key === "Enter" && onPick(o)}
-      className="w-full cursor-pointer rounded-lg bg-surface-2 p-2.5 text-right text-sm hover:bg-surface-2/70">
+      className={cx("w-full cursor-pointer rounded-lg border-r-4 p-2.5 text-right text-sm hover:brightness-95", st.row)}>
       <div className="flex items-center justify-between gap-2">
         <b dir="ltr" className="text-xs">{o.code}</b>
-        <Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold"><span className={cx("size-2.5 rounded-full", st.dot)} />{o.status_display}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
         <span className="font-medium">{o.customer_name || "—"}</span>
@@ -146,6 +171,7 @@ export default function DeliverySchedule() {
           )}
           {d.board[0].overdue.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-danger">گذشته‌ی ارسال‌نشده ({num(d.board[0].overdue.length)})</h3><OrderList orders={d.board[0].overdue} onPick={setPicked} limit={5} /></Card>}
           {d.board[0].unscheduled.length > 0 && <Card className="space-y-2 p-3"><h3 className="text-sm font-semibold text-warn">بدون زمان ارسال — در اسرع وقت ({num(d.board[0].unscheduled.length)})</h3><OrderList orders={d.board[0].unscheduled} onPick={setPicked} limit={5} /></Card>}
+          <StageLegend />
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {d.board.slice(1).filter((day) => d.enabled || !!day.total || day.closed).map((day, idx) => <DayBlock key={day.date} day={day} today={idx === 0} onPick={setPicked} />)}
           </div>
@@ -185,6 +211,15 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
                 <span className={cx("text-xs tabular", over ? "font-semibold text-danger" : "text-muted")}>{num(used)}{s.capacity != null && ` از ${num(s.capacity)}`}</span>
               </div>
               {s.capacity != null && <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2"><div className={cx("h-full rounded-full", over ? "bg-danger" : pct >= 100 ? "bg-warn" : "bg-brand")} style={{ width: `${pct}%` }} /></div>}
+              {used > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {Object.keys(STAGE).filter((k) => s.orders.some((o) => o.status === k)).map((k) => (
+                    <span key={k} className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] tabular", STAGE[k].row.split(" ")[1])} title={STAGE[k].label}>
+                      <span className={cx("size-2 rounded-full", STAGE[k].dot)} />{num(s.orders.filter((o) => o.status === k).length)}
+                    </span>
+                  ))}
+                </div>
+              )}
               {used > 0 && <div className="mt-2"><OrderList orders={s.orders} onPick={onPick} /></div>}
             </div>
           );

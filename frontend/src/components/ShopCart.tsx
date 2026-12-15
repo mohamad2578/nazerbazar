@@ -266,6 +266,7 @@ export default function ShopCart({
                   {l.name}
                 </div>
                 <div className="text-xs text-muted">{toman(l.price)}{l.unit_display && ` / ${l.unit_display}`}</div>
+                {l.max != null && <div className="text-[11px] text-warn">حداکثر {num(l.max)} عدد برای هر نفر (کمتر هم می‌توانید بخرید)</div>}
               </div>
               <div className="flex items-center gap-1.5">
                 <button onClick={() => setQty(l.key, l.qty - 1)} className="grid size-8 place-items-center rounded-lg bg-surface-2" aria-label="کمتر">

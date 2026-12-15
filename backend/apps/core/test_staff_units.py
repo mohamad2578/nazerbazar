@@ -430,6 +430,34 @@ class StaffUnitTests(Base):
         self._windows(delivery_fee=400_000, free_delivery_over=6_000_000, delivery_tiers=[])
         self.assertEqual([delivery.fee_for(inventory.get_settings(self.fs), g) for g in (1_000_000, 6_000_000)], [400_000, 0])
 
+    def test_per_user_limit_is_a_maximum_not_a_minimum(self):
+        from apps.accounts.models import User
+
+        self.rice.per_user_limit = 2
+        self.rice.stock = 50
+        self.rice.save(update_fields=["per_user_limit", "stock"])
+
+        def buy(user, qty):
+            body = {"items": [{"product": self.rice.pk, "quantity": qty}], "delivery": "delivery", "address": "x", "lat": "34.8", "lng": "48.5", "payment_method": "online"}
+            return self.client_for(user).post(f"/api/public/stores/{self.fs.pk}/order/", body, format="json")
+
+        r = buy(self.buyer, 1)
+        self.assertEqual(r.status_code, 201, r.data)                 # کمتر از سقف: مجاز
+        self.assertEqual(buy(self.buyer, 1).status_code, 201)        # جمع شد ۲
+        self.assertEqual(buy(self.buyer, 1).status_code, 400)        # بیش از سقف
+        other = User.objects.create_user("09125559991")
+        self.assertEqual(buy(other, 2).status_code, 201)             # دقیقا سقف: مجاز
+        self.assertEqual(buy(User.objects.create_user("09125559992"), 3).status_code, 400)
+
+    def test_inventory_summary_is_the_same_for_every_unit_and_filter(self):
+        got = []
+        for unit in ("warehouse", "sales", "purchasing"):
+            for qs in ("", "?status=low", "?q=zzzz"):
+                r = self.c(self.u[unit]).get("/api/erp/inventory/" + qs)
+                self.assertEqual(r.status_code, 200)
+                got.append((r.data["summary"]["items"], r.data["summary"]["sale_value"]))
+        self.assertEqual(len(set(got)), 1, got)
+
     def _slot_order(self, day, start, user=None):
         body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
                 "lng": "48.5", "payment_method": "online", "delivery_date": day, "delivery_start": start}

@@ -102,7 +102,7 @@ export default function Workbench() {
           {d.accounting && (
             <Section title="حسابداری و مالی" icon={<Calculator className="size-4" />}>
               <L to="/panel/erp/finance-review"><Stat label="فاکتور در انتظار بررسی" value={num(d.accounting.unchecked_invoices)} tone={d.accounting.unchecked_invoices ? "warn" : "ok"} sub={moneyCompact(d.accounting.unchecked_amount)} /></L>
-              <Stat label="فروش این ماه" value={d.accounting.month_revenue != null ? moneyCompact(d.accounting.month_revenue) : "—"} />
+              <Stat label="فروش این ماه (تحویل‌شده)" value={d.accounting.month_revenue != null ? moneyCompact(d.accounting.month_revenue) : "—"} sub="فقط سفارش‌های تحویل‌شده، بدون مالیات و ارسال" />
               <Stat label="سود خالص این ماه" value={d.accounting.month_profit != null ? moneyCompact(d.accounting.month_profit) : "—"} tone={(d.accounting.month_profit ?? 0) < 0 ? "danger" : "ok"} />
               <L to="/panel/erp/purchases"><Stat label="بدهی به تامین‌کنندگان" value={moneyCompact(d.accounting.payables)} /></L>
               <L to="/panel/couriers"><Stat label="وجه نقد نزد پیک‌ها" value={moneyCompact(d.accounting.cash_with_couriers)} /></L>

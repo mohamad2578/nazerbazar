@@ -137,21 +137,15 @@ def sales_report_view(request):
 def inventory_list(request):
     store = featured_store(request)
     rows = erp_reports.inventory_rows(store, request.query_params.get("q", ""), request.query_params.get("status", ""))
+    # کارت‌های بالای صفحه همیشه کل انبار را نشان می‌دهند، نه فقط نتیجه‌ی فیلتر یا جستجو؛ وگرنه هر واحد با فیلتر خودش عدد دیگری می‌بیند
+    allr = erp_reports.inventory_rows(store) if (request.query_params.get("q") or request.query_params.get("status")) else rows
+    summary = {"items": len(allr), "sale_value": sum(r["sale_value"] for r in allr),
+               "low": sum(1 for r in allr if r["status"] == "low"), "out": sum(1 for r in allr if r["status"] == "out")}
     if _hide_cost(request):     # قیمت خرید/تمام‌شده فقط برای مدیر، خرید و حسابداری
         for r in rows:
             r["cost_price"] = r["value"] = r["margin"] = None
-        return Response({
-            "results": rows, "can_see_cost": False,
-            "summary": {"items": len(rows), "cost_value": None, "sale_value": sum(r["sale_value"] for r in rows),
-                        "low": sum(1 for r in rows if r["status"] == "low"), "out": sum(1 for r in rows if r["status"] == "out")},
-        })
-    return Response({"can_see_cost": True,
-        "results": rows,
-        "summary": {
-            "items": len(rows), "cost_value": sum(r["value"] for r in rows), "sale_value": sum(r["sale_value"] for r in rows),
-            "low": sum(1 for r in rows if r["status"] == "low"), "out": sum(1 for r in rows if r["status"] == "out"),
-        },
-    })
+        return Response({"results": rows, "can_see_cost": False, "summary": {**summary, "cost_value": None}})
+    return Response({"can_see_cost": True, "results": rows, "summary": {**summary, "cost_value": sum(r["value"] for r in allr)}})
 
 
 @api_view(["PATCH", "DELETE"])

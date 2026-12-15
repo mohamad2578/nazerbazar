@@ -30,7 +30,7 @@ export default function ErpDashboard() {
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="فروش امروز" value={moneyCompact(d.today.revenue)} sub={`${num(d.today.orders)} سفارش`} icon={<ShoppingCart className="size-4" />} />
         <Stat label="سود ناخالص امروز" value={moneyCompact(d.today.gross_profit)} tone={d.today.gross_profit >= 0 ? "ok" : "danger"} icon={<TrendingUp className="size-4" />} />
-        <Stat label="فروش این ماه" value={moneyCompact(d.month.revenue)} sub={`${num(d.month.orders)} سفارش`} />
+        <Stat label="فروش این ماه (تحویل‌شده)" value={moneyCompact(d.month.revenue)} sub={`${num(d.month.orders)} سفارش تحویل‌شده، بدون مالیات و ارسال`} />
         <Stat label="سود خالص این ماه" value={moneyCompact(d.month.net_profit)} tone={d.month.net_profit >= 0 ? "ok" : "danger"} sub={`حاشیه سود ناخالص ${num(d.month.margin, 1)}٪`} />
       </section>
 

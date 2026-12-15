@@ -170,8 +170,12 @@ export function ProductForm({ product, featured, canCats = false, onClose }: { p
   const wNum = Number(toEn(weight).replace(/[,٬،\s]/g, "").replace("٫", ".")) || 0;
   const perKgRial = toRial(perKg || "0");
   const listRial = Math.round((perKgRial * wNum) / 10) * 10;
-  const dPct = Math.min(90, Math.max(0, Number(toEn(disc)) || 0));
-  const saleRial = Math.round((listRial * (1 - dPct / 100)) / 10) * 10;
+  // قیمت فروش یا از درصد تخفیف می‌آید یا مستقیم وارد می‌شود (هر کدام را عوض کنی، دیگری هم‌تراز می‌شود)
+  const [saleInput, setSaleInput] = useState<string | null>(hadWeight && product!.price ? String(toToman(product!.price)) : null);
+  const dPctIn = Math.min(90, Math.max(0, Number(toEn(disc)) || 0));
+  const saleRial = saleInput != null ? toRial(saleInput || "0") : Math.round((listRial * (1 - dPctIn / 100)) / 10) * 10;
+  const dPct = saleInput != null && listRial > 0 ? Math.max(0, Math.round((1 - saleRial / listRial) * 100)) : dPctIn;
+  const saleTooHigh = weighted && listRial > 0 && saleRial > listRial;
   const weightOk = perKgRial > 0 && wNum > 0;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
@@ -217,7 +221,7 @@ export function ProductForm({ product, featured, canCats = false, onClose }: { p
       open
       onClose={onClose}
       title={product ? "ویرایش محصول" : "محصول جدید فروشگاه"}
-      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (!isPur && !f.price)} onClick={() => m.mutate()}>ذخیره</Button>}
+      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (!isPur && !weighted && !f.price) || saleTooHigh || (weighted && !isPur && !(saleRial > 0))} onClick={() => m.mutate()}>ذخیره</Button>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="تصویر محصول" error={err.image} className="sm:col-span-2">
@@ -238,13 +242,16 @@ export function ProductForm({ product, featured, canCats = false, onClose }: { p
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label="قیمت هر کیلو" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
                 <Field label="وزن بسته (کیلوگرم)" error={err.weight_kg} hint="مثلا ۱۰ یا ۲٫۵"><Input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} dir="ltr" className="text-left" /></Field>
-                <Field label="تخفیف (٪)" hint="۰ = بدون تخفیف"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>
+                <Field label="تخفیف (٪)" hint="۰ = بدون تخفیف"><Input inputMode="numeric" value={saleInput != null ? String(dPct) : disc} onChange={(e) => { setSaleInput(null); setDisc(e.target.value); }} dir="ltr" className="text-left" /></Field>
               </div>
+              <Field label="قیمت فروش (قابل تغییر)" hint="خودکار از تخفیف حساب می‌شود؛ هر عددی بنویسی همان قیمت فروش می‌شود" error={err.price || (saleTooHigh ? "قیمت فروش نباید از قیمت محصول بیشتر باشد." : undefined)}>
+                <PriceInput value={saleInput ?? (weightOk ? String(toToman(saleRial)) : "")} onChange={(v) => setSaleInput(v)} />
+              </Field>
               <dl className="grid grid-cols-2 gap-2 text-center">
                 <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت محصول (مصرف‌کننده)</dt><dd className="font-bold tabular">{weightOk ? toman(listRial) : "—"}</dd></div>
                 <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت فروش{dPct > 0 ? ` (${num(dPct)}٪ تخفیف)` : ""}</dt><dd className="font-bold tabular text-brand">{weightOk ? toman(saleRial) : "—"}</dd></div>
               </dl>
-              <p className="text-xs leading-6 text-muted">قیمت محصول = قیمت هر کیلو × وزن. اگر قیمت یا وزن را بعداً عوض کنید، قیمت‌ها دوباره از همین فرمول حساب می‌شوند.</p>
+              <p className="text-xs leading-6 text-muted">قیمت محصول = قیمت هر کیلو × وزن. قیمت فروش را می‌توانید مستقیم هم بنویسید. اگر قیمت هر کیلو یا وزن را عوض کنید و قیمت فروش را دستی نگذاشته باشید، از روی درصد تخفیف دوباره حساب می‌شود.</p>
             </div>
           )}
           {!weighted && <>

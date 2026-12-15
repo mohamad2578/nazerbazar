@@ -92,42 +92,47 @@ export default function MyShop() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-2.5 lg:grid-cols-2">
           {rows.map((p) => {
             const soldOut = !p.is_available || (featured && p.sold_out);
+            const dim = !p.is_active || soldOut;
+            const wnote = p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`;
             return (
-              <Card key={p.id} className="flex min-w-0 flex-col overflow-hidden">
-                <div className={cx("relative aspect-[4/3] bg-surface-2", (!p.is_active || soldOut) && "opacity-70")}>
+              <Card key={p.id} className="flex min-w-0 items-stretch gap-3 p-3">
+                <div className={cx("relative size-20 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-24", dim && "opacity-60")}>
                   {p.image
-                    ? <img src={p.image} alt="" className="size-full object-contain p-3" />
-                    : <span className="grid size-full place-items-center text-muted"><Package className="size-9" /></span>}
-                  {p.discount_percent ? <span className="absolute left-2 top-2 rounded-lg bg-danger px-2 py-0.5 text-xs font-bold text-white">{num(p.discount_percent)}٪</span> : null}
-                  <div className="absolute right-2 top-2 flex flex-col items-start gap-1">
-                    {!p.is_active && <Badge tone="neutral">پنهان</Badge>}
-                    {soldOut && <Badge tone="danger">{featured && p.sold_out ? "تمام شد" : "ناموجود"}</Badge>}
-                    {!featured && p.status !== "approved" && <Badge tone={p.status === "rejected" ? "danger" : "warn"}>{p.status_display}</Badge>}
-                  </div>
+                    ? <img src={p.image} alt="" loading="lazy" className="size-full object-contain p-1.5" />
+                    : <span className="grid size-full place-items-center text-muted"><Package className="size-7" /></span>}
+                  {p.discount_percent ? <span className="absolute left-1 top-1 rounded-md bg-danger px-1.5 py-0.5 text-[10px] font-bold text-white">{num(p.discount_percent)}٪</span> : null}
                 </div>
-                <div className="flex flex-1 flex-col p-3">
-                  <div className="line-clamp-2 min-h-[2.75rem] text-sm font-medium leading-[1.4]" title={p.name}>{p.name}</div>
-                  <div className="mt-1 truncate text-xs text-muted">{p.category_name || "بدون دسته"}{p.brand && ` · ${p.brand}`}</div>
-                  <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-bold tabular">{toman(p.price)}</span>
-                    {p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex items-start gap-2">
+                    <div className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-5" title={p.name}>{p.name}</div>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      {!p.is_active && <Badge tone="neutral">پنهان</Badge>}
+                      {soldOut && <Badge tone="danger">{featured && p.sold_out ? "تمام شد" : "ناموجود"}</Badge>}
+                      {!featured && p.status !== "approved" && <Badge tone={p.status === "rejected" ? "danger" : "warn"}>{p.status_display}</Badge>}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-muted">{p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`}</div>
-                  {featured && (
-                    <dl className="mt-2.5 grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-2 text-center">
-                      <div><dt className="text-[10px] text-muted">موجودی</dt><dd className="text-xs font-semibold tabular">{p.stock == null ? "∞" : num(p.stock)}</dd></div>
-                      <div><dt className="text-[10px] text-muted">سقف خرید</dt><dd className="text-xs font-semibold tabular">{p.per_user_limit == null ? "—" : num(p.per_user_limit)}</dd></div>
-                      <div><dt className="text-[10px] text-muted">الویت</dt><dd className="text-xs font-semibold tabular">{num(p.order)}</dd></div>
-                    </dl>
-                  )}
-                  <div className="mt-auto flex gap-1.5 pt-3">
-                    <Button size="sm" variant="secondary" className="flex-1" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)}>ویرایش</Button>
-                    <Button size="sm" variant="ghost" aria-label={p.is_active ? "پنهان کردن" : "نمایش"} title={p.is_active ? "پنهان کردن از فروشگاه" : "نمایش در فروشگاه"}
-                      icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
-                    <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
+                  <div className="mt-0.5 truncate text-[11px] text-muted">{[p.category_name || "بدون دسته", p.brand, wnote].filter(Boolean).join(" · ")}</div>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-bold tabular text-ok">{toman(p.price)}</span>
+                    {p.old_price && p.old_price > p.price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
+                  </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2">
+                    {featured && (
+                      <div className="flex flex-wrap gap-1 text-[11px]">
+                        <span className="rounded-md bg-surface-2 px-1.5 py-0.5">موجودی: <b className="tabular">{p.stock == null ? "∞" : num(p.stock)}</b></span>
+                        <span className="rounded-md bg-surface-2 px-1.5 py-0.5">سقف: <b className="tabular">{p.per_user_limit == null ? "—" : num(p.per_user_limit)}</b></span>
+                        <span className="rounded-md bg-surface-2 px-1.5 py-0.5">الویت: <b className="tabular">{num(p.order)}</b></span>
+                      </div>
+                    )}
+                    <div className="mr-auto flex gap-1">
+                      <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)}>ویرایش</Button>
+                      <Button size="sm" variant="ghost" aria-label={p.is_active ? "پنهان کردن" : "نمایش"} title={p.is_active ? "پنهان کردن از فروشگاه" : "نمایش در فروشگاه"}
+                        icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
+                      <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
+                    </div>
                   </div>
                 </div>
               </Card>

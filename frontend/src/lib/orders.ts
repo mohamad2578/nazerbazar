@@ -39,6 +39,18 @@ export const ORDER_TONE: Record<string, "neutral" | "brand" | "ok" | "warn" | "d
   awaiting_payment: "warn", new: "warn", confirmed: "brand", preparing: "brand", ready: "ok", out_for_delivery: "brand", delivered: "neutral", canceled: "danger",
 };
 
+/** رنگ هر مرحله‌ی سفارش در برنامه‌ی ارسال: نوار و زمینه‌ی رنگی تا سرپرست با یک نگاه بفهمد کار هر سفارش کجاست. (کلاس‌ها کامل نوشته شده‌اند تا Tailwind حذفشان نکند) */
+export const STAGE: Record<string, { label: string; row: string; dot: string }> = {
+  awaiting_payment: { label: "منتظر پرداخت", row: "border-r-slate-400 bg-slate-400/10", dot: "bg-slate-400" },
+  new: { label: "جدید — منتظر تایید", row: "border-r-amber-500 bg-amber-500/15", dot: "bg-amber-500" },
+  confirmed: { label: "تایید شده — نوبت انبار", row: "border-r-sky-500 bg-sky-500/15", dot: "bg-sky-500" },
+  preparing: { label: "در حال آماده‌سازی", row: "border-r-violet-500 bg-violet-500/15", dot: "bg-violet-500" },
+  ready: { label: "آماده — منتظر پیک", row: "border-r-emerald-500 bg-emerald-500/15", dot: "bg-emerald-500" },
+  out_for_delivery: { label: "در مسیر مشتری", row: "border-r-fuchsia-500 bg-fuchsia-500/15", dot: "bg-fuchsia-500" },
+  delivered: { label: "تحویل شده", row: "border-r-stone-400 bg-stone-400/10", dot: "bg-stone-400" },
+  canceled: { label: "لغو شده", row: "border-r-red-500 bg-red-500/10", dot: "bg-red-500" },
+};
+
 export const PAY_TONE: Record<string, "neutral" | "ok" | "warn"> = { paid: "ok", unpaid: "warn", refunded: "neutral" };
 
 const fa = new Intl.NumberFormat("fa-IR");

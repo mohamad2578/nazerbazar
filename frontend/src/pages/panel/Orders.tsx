@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CalendarClock, CreditCard, MapPin, Package, Phone, Printer, ShoppingCart, User } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, Empty, Field, Loading, PageHeader, Segmented, Select, Sheet, Stat, Textarea, useToast } from "../../components/ui";
+import { Badge, Button, Card, cx, Empty, Field, Loading, PageHeader, Segmented, Select, Sheet, Stat, Textarea, useToast } from "../../components/ui";
 import { api, type Page } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { ago, dateTime, num, telLink, toman, webMapLink } from "../../lib/format";
 import { printCustomerReceipt, printFinanceCopy, printPickReceipt, printSalesInvoice, type FinanceDoc, type InvoiceData, type WarehouseDoc } from "../../lib/erp";
 import { unitOf, type Unit } from "../../lib/units";
-import { ORDER_TONE, PAY_TONE, slotText, type OrderT } from "../../lib/orders";
+import { ORDER_TONE, PAY_TONE, slotText, STAGE, type OrderT } from "../../lib/orders";
 import { ScheduleBox } from "./erp/DeliverySchedule";
 import OrderTracker from "../../components/OrderTracker";
 
@@ -82,36 +82,48 @@ export default function Orders() {
         { value: "delivered", label: "تحویل‌شده" }, { value: "canceled", label: "لغوشده" },
       ]} />
 
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        {["new", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "canceled"].map((k) => <span key={k} className="inline-flex items-center gap-1.5"><span className={cx("size-2.5 rounded-full", STAGE[k].dot)} />{STAGE[k].label}</span>)}
+      </div>
+
       {q.isLoading ? <Loading /> : !rows.length ? (
         <Card><Empty title="سفارشی در این وضعیت نیست" icon={<ShoppingCart className="size-7" />}>
           {isStore ? "به‌محض ثبت سفارش توسط مشتری، اینجا نمایش داده می‌شود و اعلان دریافت می‌کنید." : undefined}
         </Empty></Card>
       ) : (
-        <div className="space-y-2">
-          {rows.map((o) => (
-            <Card key={o.id} className="cursor-pointer p-4 hover:border-brand/40" onClick={() => setSel(o)}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium" dir="ltr">{o.code}</span>
-                    <Badge tone={ORDER_TONE[o.status]}>{o.status_display}</Badge>
-                    <Badge tone={PAY_TONE[o.payment_status]}>{o.payment_method_display} · {o.payment_status_display}</Badge>
+        <div className="grid gap-2.5 xl:grid-cols-2">
+          {rows.map((o) => {
+            const st = STAGE[o.status] ?? STAGE.delivered;
+            return (
+              <div key={o.id} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(o)} className={cx("flex cursor-pointer flex-col gap-2 rounded-2xl border border-line border-r-4 p-3.5 shadow-card transition hover:brightness-95", st.row)} onClick={() => setSel(o)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="font-bold tabular" dir="ltr">{o.code}</span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold"><span className={cx("size-2.5 rounded-full", st.dot)} />{o.status_display}</span>
                   </div>
-                  <div className="mt-1 truncate text-sm text-muted">
-                    {o.customer_name} · {num(o.items.length)} قلم · {o.delivery_display}{o.delivery === "delivery" && <> · <CalendarClock className="inline size-3.5" /> {slotText(o)}</>}
-                    {o.courier_name && <> · <Bike className="inline size-3.5" /> {o.courier_name}</>}
-                  </div>
-                  <div className="mt-0.5 text-xs text-muted">{ago(o.created_at)}</div>
+                  {!hidePrices && <div className="shrink-0 font-bold tabular">{toman(o.total)}</div>}
                 </div>
-                {!hidePrices && <div className="shrink-0 text-left font-bold tabular">{toman(o.total)}</div>}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="inline-flex items-center gap-1 font-medium"><User className="size-3.5 text-muted" />{o.customer_name || "—"}</span>
+                  <span className="text-muted">{num(o.items.length)} قلم</span>
+                  <span className="text-muted">{o.delivery_display}</span>
+                  {o.courier_name && <span className="inline-flex items-center gap-1 text-muted"><Bike className="size-3.5" />{o.courier_name}</span>}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-muted">
+                  <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {o.delivery === "delivery" && <span className="inline-flex items-center gap-1"><CalendarClock className="size-3.5" />{slotText(o)}</span>}
+                    <span>{ago(o.created_at)}</span>
+                  </span>
+                  {!hidePrices && <Badge tone={PAY_TONE[o.payment_status]}>{o.payment_method_display} · {o.payment_status_display}</Badge>}
+                </div>
+                {nextStep(o) && (
+                  <Button className="w-full" loading={quick.isPending && quick.variables?.id === o.id}
+                    onClick={(e) => { e.stopPropagation(); quick.mutate({ id: o.id, st: nextStep(o)!.status }); }}>{nextStep(o)!.label}</Button>
+                )}
+                {unit === "warehouse" && o.status === "ready" && <p className="text-xs text-brand">برای سپردن به پیک روی سفارش بزنید.</p>}
               </div>
-              {nextStep(o) && (
-                <Button className="mt-3 w-full" loading={quick.isPending && quick.variables?.id === o.id}
-                  onClick={(e) => { e.stopPropagation(); quick.mutate({ id: o.id, st: nextStep(o)!.status }); }}>{nextStep(o)!.label}</Button>
-              )}
-              {unit === "warehouse" && o.status === "ready" && <p className="mt-2 text-xs text-brand">برای سپردن به پیک روی سفارش بزنید.</p>}
-            </Card>
-          ))}
+            );
+          })}
         </div>
       )}
       {sel && <OrderSheet order={sel} canAct={canAct} unit={featured ? unit : null} isHead={!!user!.store?.is_head} onClose={() => setSel(null)} />}

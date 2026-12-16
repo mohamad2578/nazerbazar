@@ -81,7 +81,7 @@ function WalletCard() {
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {[500_000, 1_000_000, 2_000_000].map((v) => (
-          <button key={v} onClick={() => setAmount(String(v / 10))} className="rounded-full border border-line px-3 py-1 text-xs text-muted hover:border-brand">
+          <button key={v} onClick={() => setAmount(String(v / 10))} className="rounded-md border border-line px-3 py-1 text-xs text-muted hover:border-brand">
             {toman(v)}
           </button>
         ))}

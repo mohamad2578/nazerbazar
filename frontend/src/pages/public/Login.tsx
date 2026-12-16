@@ -1,7 +1,7 @@
 import { KeyRound, Smartphone, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { Button, Card, Field, Input, Segmented } from "../../components/ui";
+import { Button, Field, Input, Segmented } from "../../components/ui";
 import { api, ApiError, fieldErrors } from "../../lib/api";
 import { isPanelUser, useAuth, type Me } from "../../lib/auth";
 import { num, toEn } from "../../lib/format";
@@ -64,9 +64,26 @@ export default function Login() {
   const verify = (c = code) => run(async () => done(await api.post<TokenResp>("/auth/otp/verify/", { mobile: toEn(mobile), code: toEn(c) })));
 
   return (
-    <div className="mx-auto max-w-md py-4">
-      <Card className="p-6">
-        <h1 className="text-xl font-bold">ورود به ناظر بازار</h1>
+    <div className="mx-auto grid max-w-4xl overflow-hidden rounded-3xl border border-line bg-surface lg:grid-cols-[1fr_1.1fr]">
+      <aside className="relative hidden flex-col justify-between bg-side p-8 text-white lg:flex">
+        <div>
+          <h2 className="text-2xl font-extrabold leading-10">قیمت واقعی بازار،<br />کنار سقف مجاز</h2>
+          <ul className="mt-6 space-y-3 text-sm leading-7 text-white/75">
+            <li>مقایسه قیمت فروشگاه‌های شهر با نرخ مصوب اتحادیه</li>
+            <li>پیگیری سفارش و خرید با ارسال پیک</li>
+            <li>ثبت تخلف گران‌فروشی در چند ثانیه</li>
+          </ul>
+        </div>
+        <div aria-hidden>
+          <div className="mb-2 flex justify-between text-[11px] text-white/60"><span>قیمت فروشگاه</span><span>سقف مجاز</span></div>
+          <div className="relative h-1.5 rounded-full bg-white/15">
+            <i className="absolute inset-y-0 right-0 w-[78%] rounded-full bg-white" />
+            <i className="absolute -inset-y-1 left-0 w-0.5 rounded bg-accent" />
+          </div>
+        </div>
+      </aside>
+      <div className="p-6 sm:p-8">
+        <h1 className="text-xl font-extrabold">ورود به ناظر ۷۲۴</h1>
         <p className="mt-1 text-sm text-muted">شهروندان، فروشگاه‌ها و کاربران سازمانی</p>
         <div className="mt-5">
           <Segmented
@@ -165,7 +182,7 @@ export default function Login() {
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" dir="ltr" required />
             </Field>
           )}
-          {error && <p className="rounded-xl bg-danger-soft p-3 text-sm text-danger">{error}</p>}
+          {error && <p className="rounded-lg border border-danger/20 bg-danger-soft p-3 text-sm text-danger" role="alert">{error}</p>}
           <Button type="submit" loading={busy} className="w-full" size="lg">
             {mode === "register" ? "ثبت‌نام و ورود" : mode === "password" ? "ورود" : step === "mobile" ? "دریافت کد تایید" : "تایید و ورود"}
           </Button>
@@ -175,7 +192,7 @@ export default function Login() {
             </button>
           )}
         </form>
-      </Card>
+      </div>
     </div>
   );
 }

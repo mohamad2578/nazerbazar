@@ -193,7 +193,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
   return (
     <button
       onClick={onClick}
-      className={cx("h-8 shrink-0 rounded-full border px-3.5 text-xs transition", active ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface text-ink")}
+      className={cx("h-8 shrink-0 rounded-md border px-3.5 text-xs transition", active ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface text-ink")}
     >
       {children}
     </button>

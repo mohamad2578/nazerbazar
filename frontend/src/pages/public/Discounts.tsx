@@ -52,7 +52,7 @@ export default function Discounts() {
                 {o.image
                   ? <img src={o.image} alt="" loading="lazy" className="size-full object-contain p-2" />
                   : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
-                <span className="absolute right-2 top-2 rounded-full bg-danger px-2 py-0.5 text-xs font-bold text-white tabular">
+                <span className="absolute right-2 top-2 rounded-md bg-danger px-2 py-0.5 text-xs font-bold text-white tabular">
                   {num(o.discount_percent)}٪ تخفیف
                 </span>
                 {!o.is_available && <Badge tone="warn" className="absolute left-2 top-2">ناموجود</Badge>}

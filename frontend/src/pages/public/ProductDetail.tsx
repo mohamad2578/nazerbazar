@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import Directions from "../../components/Directions";
 import { ProductThumb } from "../../components/ProductCard";
-import { Badge, Card, cx, Empty, ErrorBox, Loading, Segmented } from "../../components/ui";
+import { Card, cx, Empty, ErrorBox, Loading, Segmented } from "../../components/ui";
 import { api } from "../../lib/api";
 import { ago, km, num, telLink, toman } from "../../lib/format";
 import { useGeo } from "../../lib/prefs";
@@ -52,81 +52,116 @@ export default function ProductDetail() {
   if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   const p = q.data!;
 
+  const has = !!p.min_price && !p.is_service;
+  const ratio = has ? p.min_price! / p.official_price : 0;
   return (
-    <div className="space-y-4">
-      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} className="inline-flex items-center gap-1 text-sm text-muted">
+    <div className="space-y-5">
+      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} className="inline-flex h-9 items-center gap-1.5 rounded-lg pl-2 pr-1 text-sm text-muted transition-colors hover:text-ink">
         <ArrowRight className="size-4" /> بازگشت
       </button>
 
-      <Card className="p-4 sm:p-6">
-        <div className="flex gap-4">
-          <ProductThumb src={p.image} name={p.name} size="size-16 sm:size-20" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <h1 className="text-lg font-bold sm:text-xl">{p.name}</h1>
-              {p.price_changed_at && <span className="text-[11px] text-muted">به‌روزرسانی {ago(p.price_changed_at)}</span>}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        {/* ستون اصلی: فروشگاه‌ها (در RTL سمت راست) */}
+        <div className="order-2 min-w-0 space-y-4 lg:order-none">
+          {p.is_service && <TariffTable p={p} />}
+
+          {!p.is_service && (<>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-extrabold">فروشگاه‌های عرضه‌کننده <span className="text-sm font-medium text-muted">({num(p.offers_count)})</span></h2>
+            <div className="flex items-center gap-2">
+              <Segmented
+                value={sort}
+                onChange={(v) => {
+                  if (v === "distance" && !geo.pos) geo.ask();
+                  setSort(v);
+                }}
+                options={[{ value: "price", label: "ارزان‌ترین" }, { value: "distance", label: "نزدیک‌ترین" }]}
+              />
+              <Segmented value={view} onChange={setView} options={[{ value: "list", label: <List className="size-4" aria-label="فهرست" /> }, { value: "map", label: <MapIcon className="size-4" aria-label="نقشه" /> }]} />
             </div>
-            <p className="mt-0.5 text-sm text-muted">
-              {p.union_name} · {p.county_name} · هر {p.unit_display}
-            </p>
           </div>
-        </div>
-      </Card>
+          {!geo.pos && (
+            <button onClick={geo.ask} className="flex w-full items-center gap-2 rounded-lg border border-brand/20 bg-brand-soft px-3 py-2.5 text-sm text-brand transition-colors hover:bg-[#dde5f8]">
+              <LocateFixed className="size-4" /> {geo.asking ? "در حال یافتن موقعیت…" : "برای نمایش فاصله فروشگاه‌ها، موقعیت خود را فعال کنید"}
+            </button>
+          )}
 
-      {p.is_service && <TariffTable p={p} />}
-
-      {!p.is_service && (<>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">فروشگاه‌های عرضه‌کننده</h2>
-        <div className="flex items-center gap-2">
-          <Segmented
-            value={sort}
-            onChange={(v) => {
-              if (v === "distance" && !geo.pos) geo.ask();
-              setSort(v);
-            }}
-            options={[{ value: "price", label: "ارزان‌ترین" }, { value: "distance", label: "نزدیک‌ترین" }]}
-          />
-          <Segmented value={view} onChange={setView} options={[{ value: "list", label: <List className="size-4" /> }, { value: "map", label: <MapIcon className="size-4" /> }]} />
+          {!p.offers.length ? (
+            <Card>
+              <Empty title="هنوز فروشگاهی برای این کالا قیمت ثبت نکرده است">
+                اگر این کالا را بالاتر از حداکثر قیمت خریده‌اید، <Link to={`/report?product=${p.id}`} className="text-brand underline">گزارش دهید</Link>.
+              </Empty>
+            </Card>
+          ) : view === "map" ? (
+            <Suspense fallback={<Loading />}>
+              <MapView
+                height="60vh"
+                me={geo.pos}
+                points={p.offers.map((o, i) => ({
+                  id: o.id, lat: o.store.lat ?? 0, lng: o.store.lng ?? 0, title: o.store.name, sub: toman(o.price),
+                  label: String(i + 1), highlight: i === 0, href: `/s/${o.store.id}`,
+                }))}
+              />
+            </Suspense>
+          ) : (
+            <ol className="space-y-3">
+              {p.offers.map((o, i) => (
+                <OfferRow key={o.id} o={o} rank={i + 1} best={i === 0 && sort === "price"} productId={p.id} />
+              ))}
+            </ol>
+          )}
+          </>)}
         </div>
+
+        {/* خلاصه کالا و قیمت (در RTL سمت چپ) */}
+        <aside className="order-1 space-y-3 lg:sticky lg:top-24 lg:order-none">
+          <Card className="p-5">
+            <div className="flex items-center gap-3">
+              <ProductThumb src={p.image} name={p.name} size="size-14" />
+              <div className="min-w-0">
+                <h1 className="text-lg font-extrabold leading-7">{p.name}</h1>
+                <p className="text-xs leading-5 text-muted">{p.union_name} · {p.county_name} · هر {p.unit_display}</p>
+              </div>
+            </div>
+            {!p.is_service && (
+              <>
+                <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
+                  <div>
+                    <dt className="text-xs text-muted">کمترین قیمت بازار</dt>
+                    <dd className="tabular text-xl font-extrabold leading-8">{has ? toman(p.min_price, false) : "—"}<span className="mr-1 text-xs font-medium text-muted">تومان</span></dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted">سقف مجاز</dt>
+                    <dd className="tabular text-xl font-extrabold leading-8">{toman(p.official_price, false)}<span className="mr-1 text-xs font-medium text-muted">تومان</span></dd>
+                  </div>
+                </dl>
+                <div className="pricebar mt-3" aria-hidden>
+                  {has && <i style={{ width: `${Math.min(100, Math.max(4, ratio * 100))}%`, background: ratio > 1 ? "var(--danger)" : undefined }} />}
+                </div>
+                <dl className="mt-4 space-y-1.5 text-sm">
+                  {p.avg_price != null && <Row k="میانگین قیمت فروشگاه‌ها" v={toman(p.avg_price)} />}
+                  <Row k="پایین‌ترین قیمت مجاز" v={toman(p.min_allowed_price)} />
+                  <Row k="فروشگاه‌های دارای قیمت" v={num(p.offers_count)} />
+                </dl>
+              </>
+            )}
+            {p.price_changed_at && <p className="mt-4 border-t border-line pt-3 text-xs text-muted">آخرین تغییر نرخ مصوب: {ago(p.price_changed_at)}</p>}
+          </Card>
+          <p className="flex items-start gap-2 rounded-xl bg-surface-2 p-3 text-xs leading-6 text-muted">
+            <Info className="mt-1 size-4 shrink-0" />
+            فروشگاه‌ها مجازند حداکثر {num(p.max_discount_percent)}٪ کمتر از حداکثر قیمت بفروشند. پس از هر تغییر حداکثر قیمت، ۲۴ ساعت فرصت اصلاح قیمت دارند.
+          </p>
+        </aside>
       </div>
-      {!geo.pos && (
-        <button onClick={geo.ask} className="flex w-full items-center gap-2 rounded-xl bg-brand-soft px-3 py-2.5 text-sm text-brand">
-          <LocateFixed className="size-4" /> {geo.asking ? "در حال یافتن موقعیت…" : "برای نمایش فاصله فروشگاه‌ها، موقعیت خود را فعال کنید"}
-        </button>
-      )}
+    </div>
+  );
+}
 
-      {!p.offers.length ? (
-        <Card>
-          <Empty title="هنوز فروشگاهی برای این کالا قیمت ثبت نکرده است">
-            اگر این کالا را بالاتر از حداکثر قیمت خریده‌اید، <Link to={`/report?product=${p.id}`} className="text-brand underline">گزارش دهید</Link>.
-          </Empty>
-        </Card>
-      ) : view === "map" ? (
-        <Suspense fallback={<Loading />}>
-          <MapView
-            height="60vh"
-            me={geo.pos}
-            points={p.offers.map((o, i) => ({
-              id: o.id, lat: o.store.lat ?? 0, lng: o.store.lng ?? 0, title: o.store.name, sub: toman(o.price),
-              label: String(i + 1), highlight: i === 0, href: `/s/${o.store.id}`,
-            }))}
-          />
-        </Suspense>
-      ) : (
-        <ol className="space-y-3">
-          {p.offers.map((o, i) => (
-            <OfferRow key={o.id} o={o} rank={i + 1} best={i === 0 && sort === "price"} productId={p.id} />
-          ))}
-        </ol>
-      )}
-      </>)}
-
-      <p className="flex items-start gap-2 rounded-xl bg-surface-2 p-3 text-xs leading-6 text-muted">
-        <Info className="mt-1 size-4 shrink-0" />
-        قیمت‌ها از کمترین به بیشترین مرتب شده‌اند. فروشگاه‌ها مجازند حداکثر {num(p.max_discount_percent)}٪ کمتر از حداکثر قیمت بفروشند.
-        پس از هر تغییر حداکثر قیمت، فروشگاه‌ها ۲۴ ساعت فرصت دارند قیمت خود را اصلاح کنند.
-      </p>
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted">{k}</dt>
+      <dd className="tabular font-medium">{v}</dd>
     </div>
   );
 }
@@ -134,19 +169,18 @@ export default function ProductDetail() {
 export function OfferRow({ o, rank, best, productId }: { o: Offer; rank: number; best?: boolean; productId: number }) {
   const s = o.store;
   return (
-    <li className={cx("rounded-2xl border bg-surface p-4 shadow-card", best ? "border-brand/50" : "border-line")}>
+    <li className={cx("rounded-2xl border bg-surface p-4 transition-colors", best ? "border-brand/60 shadow-[0_0_0_3px_var(--brand-soft)]" : "border-line")}>
       <div className="flex items-start gap-3">
-        <span className={cx("grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold tabular", best ? "bg-brand text-brand-ink" : "bg-surface-2 text-muted")}>
+        <span className={cx("grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold tabular", best ? "bg-brand text-brand-ink" : "bg-surface-2 text-muted")}>
           {num(rank)}
         </span>
         <div className="min-w-0 flex-1">
-          <Link to={`/s/${s.id}`} className="flex flex-wrap items-center gap-1.5 font-medium">
+          <Link to={`/s/${s.id}`} className="flex flex-wrap items-center gap-1.5 font-bold hover:text-brand">
             <span className="truncate">{s.name}</span>
             {s.is_verified && <BadgeCheck className="size-4 shrink-0 text-brand" aria-label="احراز شده" />}
-            {o.shop_products > 0 && <Badge tone="brand">سایر محصولات</Badge>}
           </Link>
           <div className="mt-0.5 line-clamp-1 text-xs text-muted">{s.address}</div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             {s.rating_count > 0 && (
               <span className="inline-flex items-center gap-0.5">
                 <Star className="size-3.5 fill-accent text-accent" /> {num(s.rating_avg, 1)} ({num(s.rating_count)})
@@ -160,37 +194,31 @@ export function OfferRow({ o, rank, best, productId }: { o: Offer; rank: number;
             )}
           </div>
         </div>
-        <div className="text-left">
-          <div className="text-lg font-bold tabular">{toman(o.price, false)}</div>
-          <div className="text-[11px] text-muted">تومان</div>
-          {o.discount_percent > 0 && <Badge tone="ok" className="mt-1">{num(o.discount_percent, 1)}٪ زیر نرخ</Badge>}
+        <div className="shrink-0 text-left">
+          <div className="tabular text-lg font-extrabold leading-7">{toman(o.price, false)} <span className="text-[11px] font-medium text-muted">تومان</span></div>
+          {o.discount_percent > 0 && <div className="text-xs font-medium text-ok">{num(o.discount_percent, 1)}٪ زیر نرخ</div>}
         </div>
       </div>
-      <Link
-        to={`/s/${s.id}`}
-        className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-brand px-4 py-3 text-brand-ink transition hover:bg-brand-strong"
-      >
-        <span className="flex items-center gap-2 text-sm font-semibold">
-          <ShoppingBag className="size-5" />
-          برای مشاهده سایر محصولات این فروشگاه کلیک کنید
-        </span>
-        <span className="flex items-center gap-1 text-xs opacity-90">
-          {o.shop_products > 0 ? `${num(o.shop_products)} محصول` : ""}
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <Link
+          to={`/s/${s.id}`}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-soft px-3 text-[13px] font-medium text-brand transition-colors hover:bg-[#dbe4f8]"
+        >
+          <ShoppingBag className="size-4" />
+          {o.shop_products > 0 ? `مشاهده فروشگاه (${num(o.shop_products)} محصول)` : "مشاهده فروشگاه"}
           <ChevronLeft className="size-4" />
-        </span>
-      </Link>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <a href={telLink(s.phone)} className={cx("inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-surface-2 text-sm", !s.phone && "pointer-events-none opacity-40")}>
+        </Link>
+        <a href={telLink(s.phone)} className={cx("inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] transition-colors hover:bg-surface-2", !s.phone && "pointer-events-none opacity-40")}>
           <Phone className="size-4" /> تماس
         </a>
         <Directions
           lat={s.lat}
           lng={s.lng}
           name={s.name}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-surface-2 text-sm"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] transition-colors hover:bg-surface-2"
         />
-        <Link to={`/report?store=${s.id}&product=${productId}`} className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-danger-soft text-sm text-danger">
-          <ShieldAlert className="size-4" /> تخلف
+        <Link to={`/report?store=${s.id}&product=${productId}`} className="mr-auto inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] text-danger transition-colors hover:bg-danger-soft">
+          <ShieldAlert className="size-4" /> گزارش تخلف
         </Link>
       </div>
     </li>

@@ -90,7 +90,7 @@ export default function Visits() {
                 {focus ? `روند کلیک روی «${focus.name}»` : "روند بازدید سامانه"} ({d.granularity === "hour" ? "ساعتی" : "روزانه"})
               </h2>
               {focus && (
-                <button onClick={() => setFocus(null)} className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-3 py-1 text-xs">
+                <button onClick={() => setFocus(null)} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-3 py-1 text-xs">
                   <X className="size-3.5" /> نمایش کل سامانه
                 </button>
               )}

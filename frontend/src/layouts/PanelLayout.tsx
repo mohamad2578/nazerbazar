@@ -38,7 +38,7 @@ const LOAD: Role[] = ["samt", "governorate"];
 export const NAV: Item[] = [
   { to: "/panel", label: "داشبورد", icon: Home, roles: [...M, "store"], end: true, mobile: true },
   { to: "/panel/erp/workbench", label: "میزکار واحد من", short: "میزکار", icon: LayoutDashboard, roles: ["store"], featured: true, units: ALL_UNITS, mobile: true },
-  { to: "/panel/prices", label: "قیمت‌های من", icon: Tags, roles: ["store"], mobile: true },
+  { to: "/panel/prices", label: "قیمت‌های من", short: "قیمت‌ها", icon: Tags, roles: ["store"], mobile: true },
   { to: "/panel/stores", label: "فروشگاه‌ها", icon: Store, roles: M, mobile: true, section: "stores" },
   { to: "/panel/products", label: "حداکثر قیمت کالاهای اساسی", short: "کالای اساسی", icon: Package, roles: M, mobile: true, section: "products" },
   { to: "/panel/other-prices", label: "حداکثر قیمت سایر کالاها", short: "سایر کالاها", icon: PackageSearch, roles: M, mobile: true, section: "other_prices" },
@@ -115,42 +115,42 @@ export default function PanelLayout() {
   });
   const badges: Record<string, number | undefined> = { "/panel/stores": pendingStores.data?.count };
 
+  const linkCls = (isActive: boolean) =>
+    cx(
+      "relative flex h-10 items-center gap-3 rounded-lg px-3 text-[13.5px] transition-colors",
+      isActive ? "bg-side-2 font-bold text-white before:absolute before:inset-y-2 before:-right-3 before:w-[3px] before:rounded-l before:bg-accent" : "text-white/70 hover:bg-white/8 hover:text-white",
+    );
+  const footBtn = "flex h-9 w-full items-center gap-3 rounded-lg px-3 text-[13px] text-white/60 transition-colors hover:bg-white/8 hover:text-white";
   const Sidebar = (
-    <nav className="flex h-full flex-col">
+    <nav className="flex h-full flex-col" aria-label="منوی پنل">
       <div className="flex h-16 items-center justify-between px-4">
-        <Logo small />
-        <button className="lg:hidden" onClick={() => setOpen(false)} aria-label="بستن منو"><X className="size-6" /></button>
+        <Logo small light />
+        <button className="grid size-9 place-items-center rounded-lg text-white/70 hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label="بستن منو"><X className="size-5" /></button>
       </div>
-      <div className="mx-3 mb-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm">
-        <div className="font-medium">{user!.first_name ? `${user!.first_name} ${user!.last_name}` : user!.mobile}</div>
-        <div className="text-xs text-muted">{user!.role_display}{user!.scope_name && ` · ${user!.scope_name}`}{user!.store && ` · ${user!.store.name}`}</div>
+      <div className="mx-3 mb-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5">
+        <div className="truncate text-sm font-bold text-white">{user!.first_name ? `${user!.first_name} ${user!.last_name}` : user!.mobile}</div>
+        <div className="truncate text-xs text-white/60">{user!.role_display}{user!.scope_name && ` · ${user!.scope_name}`}{user!.store && ` · ${user!.store.name}`}</div>
       </div>
-      <div className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4 [scrollbar-color:rgb(255_255_255/.2)_transparent] [scrollbar-width:thin]">
         {items.map((i) => (
-          <NavLink
-            key={i.to}
-            to={i.to}
-            end={i.end}
-            onClick={() => setOpen(false)}
-            className={({ isActive }) => cx("flex h-10 items-center gap-3 rounded-xl px-3 text-sm", isActive ? "bg-brand text-brand-ink" : "text-ink hover:bg-surface-2")}
-          >
+          <NavLink key={i.to} to={i.to} end={i.end} onClick={() => setOpen(false)} className={({ isActive }) => linkCls(isActive)}>
             <i.icon className="size-[18px] shrink-0" />
-            <span className="flex-1">{i.label}</span>
-            {!!badges[i.to] && <span className="rounded-full bg-accent px-1.5 text-[11px] font-bold text-white">{num(badges[i.to])}</span>}
+            <span className="flex-1 leading-5">{i.label}</span>
+            {!!badges[i.to] && <span className="rounded-md bg-accent px-1.5 text-[11px] font-bold text-accent-ink">{num(badges[i.to])}</span>}
           </NavLink>
         ))}
         {role === "admin" && (
-          <a href="/django-admin/" className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-surface-2">
+          <a href="/django-admin/" className={linkCls(false)}>
             <Settings2 className="size-[18px]" /> پنل فنی (Django)
           </a>
         )}
       </div>
-      <div className="border-t border-line p-3">
-        <Link to="/" className="flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-surface-2"><Globe2 className="size-[18px]" /> سایت عمومی</Link>
-        <button onClick={() => setPwdOpen(true)} className="flex h-10 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted hover:bg-surface-2">
+      <div className="space-y-0.5 border-t border-white/10 p-3">
+        <Link to="/" className={footBtn}><Globe2 className="size-[18px]" /> سایت عمومی</Link>
+        <button onClick={() => setPwdOpen(true)} className={footBtn}>
           <KeyRound className="size-[18px]" /> رمز عبور من
         </button>
-        <button onClick={() => { logout(); nav("/"); }} className="flex h-10 w-full items-center gap-3 rounded-xl px-3 text-sm text-danger hover:bg-danger-soft">
+        <button onClick={() => { logout(); nav("/"); }} className={cx(footBtn, "hover:!bg-danger/20 hover:!text-[#ffb4a8]")}>
           <LogOut className="size-[18px]" /> خروج
         </button>
       </div>
@@ -160,32 +160,33 @@ export default function PanelLayout() {
   const mobileItems = items.filter((i) => i.mobile).slice(0, 4);
   return (
     <div className="min-h-dvh lg:pr-64">
-      <aside className="fixed inset-y-0 right-0 z-[800] hidden w-64 border-l border-line bg-surface lg:block">{Sidebar}</aside>
+      <aside className="fixed inset-y-0 right-0 z-[800] hidden w-64 bg-side lg:block">{Sidebar}</aside>
       {open && (
         <div className="fixed inset-0 z-[900] lg:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 right-0 w-72 bg-surface shadow-xl">{Sidebar}</aside>
+          <div className="absolute inset-0 bg-ink/50" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 right-0 w-72 bg-side shadow-xl">{Sidebar}</aside>
         </div>
       )}
-      <header className="sticky top-0 z-[700] flex h-14 items-center gap-2 border-b border-line bg-bg/90 px-4 backdrop-blur">
-        <button className="lg:hidden" onClick={() => setOpen(true)} aria-label="منو"><Menu className="size-6" /></button>
-        <div className="font-semibold lg:hidden">پنل {user!.role_display}</div>
-        <Link to="/panel/notifications" className="relative mr-auto grid size-10 place-items-center rounded-full hover:bg-surface-2" aria-label="اعلان‌ها">
+      <header className="sticky top-0 z-[700] flex h-14 items-center gap-2 border-b border-line bg-surface/92 px-4 backdrop-blur-md">
+        <button className="grid size-10 place-items-center rounded-lg hover:bg-surface-2 lg:hidden" onClick={() => setOpen(true)} aria-label="منو"><Menu className="size-6" /></button>
+        <div className="font-bold lg:hidden">پنل {user!.role_display}</div>
+        <div className="hidden text-sm text-muted lg:block">پنل {user!.role_display}{user!.store && <> <span className="text-line-strong">/</span> <span className="font-medium text-ink">{user!.store.name}</span></>}</div>
+        <Link to="/panel/notifications" className="relative mr-auto grid size-10 place-items-center rounded-lg transition-colors hover:bg-surface-2" aria-label="اعلان‌ها">
           <Bell className="size-5" />
-          {!!notif.data?.unread && <span className="absolute right-1.5 top-1.5 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">{num(notif.data.unread)}</span>}
+          {!!notif.data?.unread && <span className="absolute right-1.5 top-1.5 grid min-w-4 place-items-center rounded-md bg-danger px-1 text-[10px] font-bold text-white">{num(notif.data.unread)}</span>}
         </Link>
       </header>
       {pwdOpen && <ChangePasswordSheet onClose={() => setPwdOpen(false)} />}
-      <main key={loc.pathname} className="mx-auto max-w-6xl px-4 py-5 pb-24 lg:pb-8">
+      <main key={loc.pathname} className="page-in mx-auto max-w-6xl px-4 py-6 pb-24 lg:px-6 lg:pb-10">
         <Outlet />
       </main>
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-[600] border-t border-line bg-surface/95 backdrop-blur lg:hidden">
-        <div className="grid pt-1.5" style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, 1fr)` }}>
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-[600] border-t border-line bg-surface/95 backdrop-blur-md lg:hidden">
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, 1fr)` }}>
           {mobileItems.map((i) => (
-            <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx("relative flex flex-col items-center gap-0.5 py-1 text-[11px]", isActive ? "text-brand" : "text-muted")}>
+            <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx("relative flex flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium", isActive ? "text-brand before:absolute before:inset-x-5 before:-top-px before:h-[3px] before:rounded-b before:bg-brand" : "text-muted")}>
               <i.icon className="size-5" />
               <span className="max-w-full truncate px-1">{i.short ?? i.label.split(" ")[0]}</span>
-              {!!badges[i.to] && <span className="absolute right-1/4 top-0 size-2 rounded-full bg-accent" />}
+              {!!badges[i.to] && <span className="absolute right-1/4 top-1 size-2 rounded-full bg-accent" />}
             </NavLink>
           ))}
           <button onClick={() => setOpen(true)} className="flex flex-col items-center gap-0.5 py-1 text-[11px] text-muted">

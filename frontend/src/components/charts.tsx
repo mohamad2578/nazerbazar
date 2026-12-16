@@ -6,7 +6,7 @@ export const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"];
 
 const axis = { stroke: "var(--muted)", fontSize: 11, tickLine: false, axisLine: false } as const;
 const tooltipStyle = {
-  contentStyle: { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, fontFamily: "Vazirmatn", fontSize: 12, direction: "rtl" as const },
+  contentStyle: { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, fontFamily: "Estedad", fontSize: 12, direction: "rtl" as const },
   labelStyle: { color: "var(--muted)" },
   itemStyle: { color: "var(--ink)" },
 };

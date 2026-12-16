@@ -184,7 +184,7 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
         <div className="font-semibold">{day.weekday}{today && <span className="mr-1.5 text-xs font-normal opacity-90">(امروز)</span>}
           <div className={cx("text-xs font-normal tabular", today ? "opacity-90" : "text-muted")}>{jalaliLabel(day.date!)}</div></div>
         {day.closed ? <Badge tone="danger">تعطیل{day.closed_note && `: ${day.closed_note}`}</Badge>
-          : <span className={cx("rounded-full px-2.5 py-1 text-xs tabular", today ? "bg-white/20" : "bg-surface text-muted")}>{num(day.total ?? 0)} سفارش</span>}
+          : <span className={cx("rounded-md px-2.5 py-1 text-xs tabular", today ? "bg-white/20" : "bg-surface text-muted")}>{num(day.total ?? 0)} سفارش</span>}
       </div>
       <div className="flex-1 space-y-2 p-2.5">
         {empty && <p className="py-3 text-center text-xs text-muted">{day.closed ? "ارسال ندارد" : "بازه‌ای برای این روز تعریف نشده"}</p>}
@@ -202,7 +202,7 @@ function DayBlock({ day, today, onPick }: { day: DayT; today: boolean; onPick: (
               {used > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {Object.keys(STAGE).filter((k) => s.orders.some((o) => o.status === k)).map((k) => (
-                    <span key={k} className={cx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] tabular", STAGE[k].row.split(" ")[1])} title={STAGE[k].label}>
+                    <span key={k} className={cx("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] tabular", STAGE[k].row.split(" ")[1])} title={STAGE[k].label}>
                       <span className={cx("size-2 rounded-full", STAGE[k].dot)} />{num(s.orders.filter((o) => o.status === k).length)}
                     </span>
                   ))}

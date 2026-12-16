@@ -55,7 +55,7 @@ export default function OrderTracker({ order }: { order: OrderT }) {
                   : <Circle className="size-6 text-line" />}
               </span>
               <div className="min-w-0 flex-1">
-                <div className={cx("text-sm", current ? "font-bold text-brand" : done || doneAll && i === reached ? "font-medium" : "text-muted")}>{s.label}{current && <span className="mr-2 rounded-full bg-brand px-2 py-0.5 text-[10px] font-normal text-brand-ink">الان اینجاست</span>}</div>
+                <div className={cx("text-sm", current ? "font-bold text-brand" : done || doneAll && i === reached ? "font-medium" : "text-muted")}>{s.label}{current && <span className="mr-2 rounded-md bg-brand px-2 py-0.5 text-[10px] font-normal text-brand-ink">الان اینجاست</span>}</div>
                 {ev && <div className="text-[11px] leading-5 text-muted">{dateTime(ev.created_at)}{ev.actor_label && ` · ${ev.actor_label}`}{ev.actor_name && ` (${ev.actor_name})`}</div>}
                 {skipped && <div className="text-[11px] text-muted">بدون ثبت جداگانه</div>}
               </div>

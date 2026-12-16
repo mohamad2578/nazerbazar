@@ -50,7 +50,7 @@ export default function AddressBook({ selected, onSelect }: { selected?: number 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 font-medium">
                 {a.title}
-                {a.is_default && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-muted">پیش‌فرض</span>}
+                {a.is_default && <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[10px] text-muted">پیش‌فرض</span>}
                 {a.lat ? <span className="text-[10px] text-ok">موقعیت روی نقشه ✓</span> : <span className="text-[10px] text-danger">بدون موقعیت نقشه</span>}
               </div>
               <div className="mt-0.5 leading-6 text-muted">{a.address}</div>

@@ -41,7 +41,7 @@ export default function HeroSlider() {
 
   // کالای تبلیغاتی اختیاری است: در نبود اسلاید یا خطا، چیزی نمایش داده نمی‌شود تا صفحه اصلی شلوغ نشود
   // همان ابعاد اسلایدر واقعی، تا با رسیدن داده صفحه نپرد (CLS)
-  if (q.isLoading) return <div className="aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full animate-pulse rounded-3xl bg-surface-2 sm:aspect-[21/9]" />;
+  if (q.isLoading) return <div className="aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full skeleton rounded-2xl sm:aspect-[21/9]" />;
   if (!total) return null;
 
   const s = slides[index];
@@ -49,7 +49,7 @@ export default function HeroSlider() {
 
   return (
     <div
-      className="group relative select-none overflow-hidden rounded-3xl border border-line bg-ink shadow-card"
+      className="group relative select-none overflow-hidden rounded-2xl border border-line bg-ink"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={(e) => {
@@ -74,16 +74,16 @@ export default function HeroSlider() {
             <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="size-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />
             <div className="absolute inset-0 z-20 flex max-w-xl flex-col justify-end p-5 text-white sm:justify-center sm:p-10">
-              <h2 className="text-balance text-lg font-bold leading-snug drop-shadow sm:text-2xl">{slide.title}</h2>
+              <h2 className="text-balance text-xl font-extrabold leading-snug sm:text-3xl">{slide.title}</h2>
               {slide.subtitle && <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/85 sm:text-sm">{slide.subtitle}</p>}
               {slide.link_url && (
                 <div className="mt-4">
                   {isExternal ? (
-                    <a href={slide.link_url} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-medium text-brand-ink">
+                    <a href={slide.link_url} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-bold text-accent-ink transition-colors hover:bg-[#ffc233]">
                       {slide.link_label || "مشاهده"} <ArrowLeft className="size-4" />
                     </a>
                   ) : (
-                    <Link to={slide.link_url} className="inline-flex h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-medium text-brand-ink">
+                    <Link to={slide.link_url} className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-bold text-accent-ink transition-colors hover:bg-[#ffc233]">
                       {slide.link_label || "مشاهده"} <ArrowLeft className="size-4" />
                     </Link>
                   )}
@@ -97,17 +97,17 @@ export default function HeroSlider() {
       {total > 1 && (
         <>
           <div className="pointer-events-none absolute inset-x-3 top-1/2 z-30 hidden -translate-y-1/2 justify-between opacity-0 transition-opacity group-hover:opacity-100 sm:flex">
-            <button onClick={prev} aria-label="اسلاید قبلی" className="pointer-events-auto grid size-10 place-items-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur">
+            <button onClick={prev} aria-label="اسلاید قبلی" className="pointer-events-auto grid size-10 place-items-center rounded-lg border border-white/20 bg-black/40 text-white backdrop-blur transition-colors hover:bg-black/60">
               <ChevronRight className="size-5" />
             </button>
-            <button onClick={next} aria-label="اسلاید بعدی" className="pointer-events-auto grid size-10 place-items-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur">
+            <button onClick={next} aria-label="اسلاید بعدی" className="pointer-events-auto grid size-10 place-items-center rounded-lg border border-white/20 bg-black/40 text-white backdrop-blur transition-colors hover:bg-black/60">
               <ChevronLeft className="size-5" />
             </button>
           </div>
           <div className="absolute inset-x-0 bottom-3 z-30 flex justify-center gap-1.5">
             {slides.map((_, i) => (
               <button key={i} onClick={() => setIndex(i)} aria-label={`اسلاید ${i + 1}`} className="grid h-6 w-6 place-items-center">
-                <span className={cx("block h-1.5 rounded-full transition-all", i === index ? "w-5 bg-brand" : "w-1.5 bg-white/50")} />
+                <span className={cx("block h-1.5 rounded-full transition-all", i === index ? "w-6 bg-accent" : "w-1.5 bg-white/55")} />
               </button>
             ))}
           </div>

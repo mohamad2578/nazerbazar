@@ -7,13 +7,13 @@ import { cx } from "../components/ui";
 import { isPanelUser, useAuth } from "../lib/auth";
 import { trackPage } from "../lib/track";
 
-export function Logo({ small }: { small?: boolean }) {
+export function Logo({ small, light }: { small?: boolean; light?: boolean }) {
   return (
-    <Link to="/" className="flex items-center gap-2">
-      <img src="/icon.svg" alt="" className={small ? "size-8" : "size-9"} />
+    <Link to="/" className="flex items-center gap-2.5" aria-label="ناظر ۷۲۴ — صفحه اصلی">
+      <img src="/icon.svg" alt="" width={36} height={36} className={small ? "size-8" : "size-9"} />
       <div className="leading-tight">
-        <div className="font-bold">ناظر ۷۲۴</div>
-        {!small && <div className="text-[11px] text-muted">شفافیت قیمت کالاهای اساسی</div>}
+        <div className={cx("text-[17px] font-extrabold tracking-tight", light ? "text-white" : "text-ink")}>ناظر ۷۲۴</div>
+        {!small && <div className="hidden text-[11px] text-muted sm:block">شفافیت قیمت کالاهای اساسی</div>}
       </div>
     </Link>
   );
@@ -37,33 +37,32 @@ export default function PublicLayout() {
   }, [pathname]);
   const panel = isPanelUser(user);
   return (
-    <div className="min-h-dvh pb-20 lg:pb-0">
-      <header className="sticky top-0 z-[500] border-b border-line bg-bg/90 backdrop-blur">
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-[500] border-b border-line bg-surface/92 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4">
           <Logo />
-          <nav className="mr-6 hidden items-center gap-1 lg:flex">
-            {NAV.map((n) => (
+          <nav className="mr-8 hidden items-stretch gap-1 self-stretch lg:flex" aria-label="ناوبری اصلی">
+            {[...NAV, { to: "/subsidized", label: "کالای تنظیم بازار" }, { to: "/register-store", label: "ثبت‌نام فروشگاه" }].map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
-                end={n.end}
-                className={({ isActive }) => cx("rounded-lg px-3 py-2 text-sm", isActive ? "bg-brand-soft text-brand" : "text-muted hover:text-ink")}
+                end={"end" in n ? n.end : undefined}
+                className={({ isActive }) =>
+                  cx(
+                    "relative flex items-center px-3 text-sm font-medium transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-t after:bg-brand after:transition-transform",
+                    isActive ? "text-brand after:scale-x-100" : "text-muted after:scale-x-0 hover:text-ink",
+                  )
+                }
               >
                 {n.label}
               </NavLink>
             ))}
-            <NavLink to="/subsidized" className={({ isActive }) => cx("rounded-lg px-3 py-2 text-sm", isActive ? "bg-brand-soft text-brand" : "text-muted hover:text-ink")}>
-              کالای تنظیم بازار
-            </NavLink>
-            <NavLink to="/register-store" className={({ isActive }) => cx("rounded-lg px-3 py-2 text-sm", isActive ? "bg-brand-soft text-brand" : "text-muted hover:text-ink")}>
-              ثبت‌نام فروشگاه
-            </NavLink>
           </nav>
           <div className="mr-auto flex items-center gap-2">
             <CountyPicker compact />
             <Link
               to={panel ? "/panel" : user ? "/account" : "/login"}
-              className="hidden h-9 items-center gap-1.5 rounded-full bg-brand px-4 text-sm font-medium text-brand-ink lg:inline-flex"
+              className="hidden h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-brand-ink transition-colors hover:bg-brand-strong lg:inline-flex"
             >
               {panel ? <LayoutDashboard className="size-4" /> : <User className="size-4" />}
               {panel ? "پنل من" : user ? "حساب من" : "ورود / ثبت‌نام"}
@@ -71,23 +70,26 @@ export default function PublicLayout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-5">
+      <main className="page-in mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:py-8" key={pathname}>
         <Outlet />
       </main>
-      <footer className="mx-auto max-w-6xl px-4 pb-28 pt-6 text-sm text-muted lg:py-10">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-6">
-          <span className="hidden lg:inline">سامانه ناظر ۷۲۴</span>
-          <div className="hidden gap-4 lg:flex">
-            <Link to="/register-store" className="hover:text-ink">ثبت‌نام فروشگاه</Link>
-            <Link to="/report" className="hover:text-ink">گزارش تخلف</Link>
+      <footer className="mt-10 border-t border-line bg-surface pb-24 lg:pb-0">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 lg:grid-cols-[1.4fr_1fr_1fr_auto]">
+          <div className="max-w-sm">
+            <Logo />
+            <p className="mt-3 text-sm leading-7 text-muted">
+              سامانه رصد و مقایسه قیمت کالاهای اساسی. نرخ مصوب اتحادیه‌ها، قیمت فروشگاه‌ها و ثبت تخلف در یک‌جا.
+            </p>
           </div>
+          <FooterCol title="قیمت‌ها" links={[["/rates", "نرخ‌نامه اتحادیه‌ها"], ["/subsidized", "کالای تنظیم بازار"], ["/discounts", "تخفیفات فروشگاه‌ها"], ["/observatory", "رصدخانه قیمت"]]} />
+          <FooterCol title="خدمات" links={[["/track", "پیگیری سفارش"], ["/report", "گزارش تخلف"], ["/register-store", "ثبت‌نام فروشگاه"], ["/suppliers", "ثبت‌نام تامین‌کنندگان"]]} />
           {/* نماد اعتماد الکترونیکی (enamad)؛ کد را از پنل enamad.ir گرفته‌ایم، بدون تغییر نگه دارید */}
           <a
             referrerPolicy="origin"
             target="_blank"
             rel="noopener"
             href="https://trustseal.enamad.ir/?id=8680997&Code=mjebTGM3TAH1TIISCPpEYkZZk6YF8wRG"
-            className="mx-auto lg:mx-0"
+            className="justify-self-start lg:justify-self-end"
           >
             <img
               referrerPolicy="origin"
@@ -98,19 +100,22 @@ export default function PublicLayout() {
             />
           </a>
         </div>
+        <div className="border-t border-line">
+          <div className="mx-auto max-w-6xl px-4 py-4 text-xs text-muted">کلیه حقوق برای سامانه ناظر ۷۲۴ محفوظ است</div>
+        </div>
       </footer>
       <InstallPrompt />
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-[600] border-t border-line bg-surface/95 backdrop-blur lg:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-5 pt-1.5">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-[600] border-t border-line bg-surface/95 backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-5">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx("flex flex-col items-center gap-0.5 py-1 text-[11px]", isActive ? "text-brand" : "text-muted")}>
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx("relative flex flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium", isActive ? "text-brand before:absolute before:inset-x-5 before:-top-px before:h-[3px] before:rounded-b before:bg-brand" : "text-muted")}>
               <n.icon className="size-5" />
               {n.label}
             </NavLink>
           ))}
           <NavLink
             to={panel ? "/panel" : user ? "/account" : "/login"}
-            className={({ isActive }) => cx("flex flex-col items-center gap-0.5 py-1 text-[11px]", isActive ? "text-brand" : "text-muted")}
+            className={({ isActive }) => cx("relative flex flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium", isActive ? "text-brand before:absolute before:inset-x-5 before:-top-px before:h-[3px] before:rounded-b before:bg-brand" : "text-muted")}
           >
             {panel ? <LayoutDashboard className="size-5" /> : <User className="size-5" />}
             {panel ? "پنل" : "حساب"}
@@ -125,9 +130,24 @@ export function ReportFab() {
   return (
     <Link
       to="/report"
-      className="fixed bottom-24 left-4 z-[550] inline-flex h-12 items-center gap-2 rounded-full bg-danger px-5 text-sm font-medium text-white shadow-lg lg:bottom-8"
+      className="fixed bottom-24 left-4 z-[550] inline-flex h-11 items-center gap-2 rounded-lg bg-danger px-4 text-sm font-medium text-white shadow-lg transition-colors hover:bg-[#a52716] lg:bottom-8"
     >
       <ShieldAlert className="size-5" /> گزارش تخلف
     </Link>
+  );
+}
+
+function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
+  return (
+    <div>
+      <h2 className="mb-3 text-sm font-bold">{title}</h2>
+      <ul className="space-y-2 text-sm text-muted">
+        {links.map(([to, label]) => (
+          <li key={to}>
+            <Link to={to} className="transition-colors hover:text-brand">{label}</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

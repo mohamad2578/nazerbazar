@@ -14,7 +14,7 @@ function pin(color: string, label?: string) {
     popupAnchor: [0, -36],
     html: `<div style="position:relative;width:34px;height:42px">
       <svg width="34" height="42" viewBox="0 0 34 42"><path d="M17 41C17 41 32 26 32 16A15 15 0 0 0 2 16C2 26 17 41 17 41Z" fill="${color}" stroke="white" stroke-width="2"/></svg>
-      <span style="position:absolute;top:7px;left:0;right:0;text-align:center;color:white;font:600 11px Vazirmatn">${label ?? ""}</span></div>`,
+      <span style="position:absolute;top:7px;left:0;right:0;text-align:center;color:white;font:600 11px Estedad">${label ?? ""}</span></div>`,
   });
 }
 

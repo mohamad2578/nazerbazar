@@ -18,7 +18,7 @@ export default function CountyPicker({ compact }: { compact?: boolean }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className={cx("inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-sm", compact && "max-w-36")}
+        className={cx("inline-flex h-10 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm transition-colors hover:bg-surface-2", compact && "max-w-36")}
       >
         <MapPin className="size-4 shrink-0 text-brand" />
         <span className="truncate">{county?.name ?? "همه شهرستان‌ها"}</span>

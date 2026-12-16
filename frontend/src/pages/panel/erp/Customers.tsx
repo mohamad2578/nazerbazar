@@ -44,9 +44,9 @@ export default function Customers() {
         </div>
       )}
       <div className="flex flex-wrap gap-1.5">
-        <button onClick={() => setSeg("")} className={`rounded-full border px-3 py-1 text-xs ${seg === "" ? "border-brand bg-brand-soft text-brand" : "border-line text-muted"}`}>همه</button>
+        <button onClick={() => setSeg("")} className={`rounded-md border px-3 py-1 text-xs ${seg === "" ? "border-brand bg-brand-soft text-brand" : "border-line text-muted"}`}>همه</button>
         {Object.entries(names).map(([k, l]) => (
-          <button key={k} onClick={() => setSeg(k)} title={SEG_HINT[k]} className={`rounded-full border px-3 py-1 text-xs ${seg === k ? "border-brand bg-brand-soft text-brand" : "border-line text-muted"}`}>
+          <button key={k} onClick={() => setSeg(k)} title={SEG_HINT[k]} className={`rounded-md border px-3 py-1 text-xs ${seg === k ? "border-brand bg-brand-soft text-brand" : "border-line text-muted"}`}>
             {l} {sm ? `(${num(sm.segments[k] ?? 0)})` : ""}
           </button>
         ))}

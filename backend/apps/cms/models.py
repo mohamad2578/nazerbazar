@@ -21,3 +21,30 @@ class Slide(TimeStamped):
 
     def __str__(self):
         return self.title
+
+    def save(self, *args, **kwargs):
+        # تصویر بزرگ و JPEG سرعت صفحه اصلی را می‌گیرد: هنگام آپلود به WebP و حداکثر ۱۴۰۰ پیکسل عرض تبدیل می‌شود
+        if self.image and not getattr(self.image, "_committed", True):
+            self.image = optimize_image(self.image)
+        super().save(*args, **kwargs)
+
+
+def optimize_image(f, max_side: int = 1400, quality: int = 80):
+    """فایل تصویر آپلودشده را کوچک و WebP می‌کند؛ اگر خوانده نشد همان فایل اصلی برمی‌گردد."""
+    import os
+    from io import BytesIO
+
+    from django.core.files.base import ContentFile
+    from PIL import Image, ImageOps
+
+    try:
+        img = ImageOps.exif_transpose(Image.open(f))
+        img.thumbnail((max_side, max_side))
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGB")
+        buf = BytesIO()
+        img.save(buf, "WEBP", quality=quality, method=6)
+    except Exception:
+        return f
+    name = os.path.splitext(os.path.basename(f.name))[0] + ".webp"
+    return ContentFile(buf.getvalue(), name=name)

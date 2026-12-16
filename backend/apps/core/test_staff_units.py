@@ -467,6 +467,24 @@ class StaffUnitTests(Base):
         self.assertIn("<loc>https://nazer724.ir/rates</loc>", body)
         self.assertNotIn("/panel", body)
 
+    def test_slide_upload_becomes_small_webp(self):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        from apps.cms.models import Slide
+
+        buf = BytesIO()
+        Image.new("RGB", (3000, 1200), (200, 30, 30)).save(buf, "JPEG")
+        s = Slide.objects.create(title="t", image=SimpleUploadedFile("big.jpg", buf.getvalue(), content_type="image/jpeg"))
+        self.assertTrue(s.image.name.endswith(".webp"), s.image.name)
+        with s.image.open("rb") as fh:
+            img = Image.open(fh)
+            self.assertEqual(img.format, "WEBP")
+            self.assertLessEqual(max(img.size), 1400)
+        s.image.storage.delete(s.image.name)
+
     def _slot_order(self, day, start, user=None):
         body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
                 "lng": "48.5", "payment_method": "online", "delivery_date": day, "delivery_start": start}

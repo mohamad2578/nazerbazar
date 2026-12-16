@@ -1,5 +1,12 @@
 @import "tailwindcss";
-@import "vazirmatn/Vazirmatn-font-face.css";
+/* فونت متغیر وزیرمتن: یک فایل (۱۱۰ کیلوبایت) به‌جای ۹ فایل جدا؛ همه‌ی وزن‌ها را پوشش می‌دهد و در index.html پیش‌بارگذاری می‌شود */
+@font-face {
+  font-family: Vazirmatn;
+  src: url("/fonts/Vazirmatn-VF.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 @import "leaflet/dist/leaflet.css";
 
 :root {
@@ -124,7 +131,8 @@ input[type="number"]::-webkit-inner-spin-button {
 .promo-btn {
   background-image: linear-gradient(110deg, #ff3d2e, #ff8a00, #ffd000, #ff8a00, #ff3d2e);
   background-size: 200% 100%;
-  animation: promo-glow 1.8s ease-in-out infinite, promo-bg 4s linear infinite;
+  box-shadow: 0 8px 24px -8px rgb(255 90 40 / 0.6);
+  animation: promo-bg 4s linear infinite;      /* انیمیشن box-shadow حذف شد: غیرترکیبی است و صفحه را کند می‌کند */
 }
 .promo-shine {
   animation: promo-shine 2.6s ease-in-out infinite;

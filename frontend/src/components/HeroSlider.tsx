@@ -40,7 +40,8 @@ export default function HeroSlider() {
   }, [total, index]);
 
   // کالای تبلیغاتی اختیاری است: در نبود اسلاید یا خطا، چیزی نمایش داده نمی‌شود تا صفحه اصلی شلوغ نشود
-  if (q.isLoading) return <div className="h-48 animate-pulse rounded-3xl bg-surface-2 sm:h-64" />;
+  // همان ابعاد اسلایدر واقعی، تا با رسیدن داده صفحه نپرد (CLS)
+  if (q.isLoading) return <div className="aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full animate-pulse rounded-3xl bg-surface-2 sm:aspect-[21/9]" />;
   if (!total) return null;
 
   const s = slides[index];
@@ -69,8 +70,8 @@ export default function HeroSlider() {
     >
       <div className="relative aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full sm:aspect-[21/9]">
         {slides.map((slide, i) => (
-          <div key={slide.id} className={cx("absolute inset-0 transition-opacity duration-700", i === index ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0")} aria-hidden={i !== index}>
-            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} className="size-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
+          <div key={slide.id} className={cx("absolute inset-0 transition-opacity duration-700", i === index ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0")} aria-hidden={i !== index} inert={i !== index}>
+            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="size-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />
             <div className="absolute inset-0 z-20 flex max-w-xl flex-col justify-end p-5 text-white sm:justify-center sm:p-10">
               <h2 className="text-balance text-lg font-bold leading-snug drop-shadow sm:text-2xl">{slide.title}</h2>

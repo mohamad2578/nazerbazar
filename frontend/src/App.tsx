@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Loading } from "./components/ui";
-import PanelLayout from "./layouts/PanelLayout";
+const PanelLayout = lazy(() => import("./layouts/PanelLayout"));
 import PublicLayout from "./layouts/PublicLayout";
 import { isPanelUser, useAuth, type Role } from "./lib/auth";
 import Home from "./pages/public/Home";

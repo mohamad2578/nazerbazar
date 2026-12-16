@@ -12,6 +12,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
+      injectRegister: "script-defer",      // registerSW.js رندر صفحه را مسدود نکند
       includeAssets: ["icon.svg", "apple-touch-icon.png"],
       manifest: {
         name: "ناظر ۷۲۴ — شفافیت قیمت کالاهای اساسی",

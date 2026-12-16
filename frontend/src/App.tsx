@@ -6,6 +6,8 @@ import PublicLayout from "./layouts/PublicLayout";
 import { isPanelUser, useAuth, type Role } from "./lib/auth";
 import Home from "./pages/public/Home";
 import Login from "./pages/public/Login";
+import NotFound from "./pages/public/NotFound";
+import { PageSeo } from "./lib/seo";
 import ProductDetail from "./pages/public/ProductDetail";
 
 const StoreDetail = lazy(() => import("./pages/public/StoreDetail"));
@@ -98,6 +100,7 @@ const OTHER_PRICES: Role[] = ["samt", "governorate", "chamber", "union"];
 export default function App() {
   return (
     <Suspense fallback={<Loading />}>
+      <PageSeo />
       <Routes>
         <Route element={<PublicLayout />}>
           <Route index element={<Home />} />
@@ -118,6 +121,7 @@ export default function App() {
           <Route path="suppliers" element={<Suppliers />} />
           <Route path="news" element={<News />} />
           <Route path="news/:id" element={<NewsDetail />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="courier" element={<RequireAuth><CourierApp /></RequireAuth>} />
         <Route path="panel" element={<RequireAuth><RequirePanel><PanelLayout /></RequirePanel></RequireAuth>}>
@@ -171,7 +175,6 @@ export default function App() {
           <Route path="sms-log" element={<RequireAuth roles={[]}><SmsLog /></RequireAuth>} />
           <Route path="price-log" element={<RequireAuth roles={["samt"]}><PriceLog /></RequireAuth>} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
   );

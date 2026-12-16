@@ -458,6 +458,15 @@ class StaffUnitTests(Base):
                 got.append((r.data["summary"]["items"], r.data["summary"]["sale_value"]))
         self.assertEqual(len(set(got)), 1, got)
 
+    def test_sitemap_lists_public_pages(self):
+        r = self.client.get("/sitemap.xml")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("application/xml", r["Content-Type"])
+        body = r.content.decode()
+        self.assertIn("<loc>https://nazer724.ir/</loc>", body)
+        self.assertIn("<loc>https://nazer724.ir/rates</loc>", body)
+        self.assertNotIn("/panel", body)
+
     def _slot_order(self, day, start, user=None):
         body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
                 "lng": "48.5", "payment_method": "online", "delivery_date": day, "delivery_start": start}

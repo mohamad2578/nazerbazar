@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /panel/
+Disallow: /api/
+Disallow: /django-admin/
+Disallow: /courier
+Disallow: /account
+Disallow: /orders
+
+Sitemap: https://nazer724.ir/sitemap.xml

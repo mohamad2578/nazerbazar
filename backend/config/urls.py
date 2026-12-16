@@ -18,7 +18,7 @@ from apps.cms import api as cms
 from apps.news import api as news
 from apps.suppliers import api as suppliers
 from apps.visits import api as visits
-from apps.core import settings_api
+from apps.core import seo, settings_api
 from apps.complaints import api as complaints
 from apps.core import backup_api
 from apps.distribution import api as distribution
@@ -184,6 +184,7 @@ api = [
 
 urlpatterns = [
     path("django-admin/", admin.site.urls),
+    path("sitemap.xml", seo.sitemap),
     path("api/", include(api)),
 ]
 

@@ -37,7 +37,7 @@ export default defineConfig({
             // داده‌های عمومی: شبکه اول، در قطعی اینترنت آخرین نسخه نمایش داده می‌شود
             urlPattern: ({ url }) => url.pathname.startsWith("/api/public/"),
             handler: "NetworkFirst",
-            options: { cacheName: "public-api", networkTimeoutSeconds: 6, expiration: { maxEntries: 200, maxAgeSeconds: 86400 } },
+            options: { cacheName: "public-api", networkTimeoutSeconds: 15, expiration: { maxEntries: 200, maxAgeSeconds: 86400 } },
           },
           {
             urlPattern: ({ url }) => url.pathname.startsWith("/media/"),

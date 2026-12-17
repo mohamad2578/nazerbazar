@@ -47,7 +47,8 @@ export default function MyShop() {
   });
   const toggle = useMutation({
     mutationFn: (p: ShopProductT) => api.patch(`/shop-products/${p.id}/`, { is_active: !p.is_active }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["shop-products"] }),
+    onSuccess: (_d, p) => { toast(p.is_active ? "از فروشگاه پنهان شد" : "در فروشگاه نمایش داده می‌شود"); qc.invalidateQueries({ queryKey: ["shop-products"] }); },
+    onError: (e: Error) => toast(e.message, "danger"),
   });
 
   if (store && store.status !== "active")
@@ -200,7 +201,7 @@ function VariantCard({ g, featured, canAdd, onEdit, onAdd, toggle, del }: {
                   {p.old_price && p.old_price > p.price ? <span className="mr-2 whitespace-nowrap text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
                   {p.discount_percent ? <span className="mr-2 rounded-md bg-danger-soft px-1.5 py-0.5 text-[10px] font-bold text-danger">{num(p.discount_percent)}٪</span> : null}
                   <div className="mt-1 flex flex-wrap gap-1 text-[11px]">
-                    {!p.is_active && <Badge tone="neutral">پنهان</Badge>}
+                    {p.is_active ? <Badge tone="ok">نمایش داده می‌شود</Badge> : <Badge tone="neutral">پنهان از مشتری</Badge>}
                     {soldOut && <Badge tone="danger">{featured && p.sold_out ? "تمام شد" : "ناموجود"}</Badge>}
                     {featured && <span className="rounded-md bg-surface-2 px-1.5 py-0.5">موجودی: <b className="tabular">{p.stock == null ? "∞" : num(p.stock)}</b></span>}
                     {featured && p.per_user_limit != null && <span className="rounded-md bg-surface-2 px-1.5 py-0.5">سقف: <b className="tabular">{num(p.per_user_limit)}</b></span>}
@@ -208,8 +209,8 @@ function VariantCard({ g, featured, canAdd, onEdit, onAdd, toggle, del }: {
                 </div>
                 <div className="flex w-full justify-end gap-1 sm:mr-auto sm:w-auto">
                   <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} onClick={() => onEdit(p)}>ویرایش</Button>
-                  <Button size="sm" variant="ghost" aria-label={p.is_active ? "عدم نمایش" : "نمایش"} title={p.is_active ? "عدم نمایش در فروشگاه" : "نمایش در فروشگاه"}
-                    icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
+                  <Button size="sm" variant={p.is_active ? "ghost" : "soft"} title={p.is_active ? "الان برای مشتری نمایش داده می‌شود؛ بزنید تا پنهان شود" : "الان برای مشتری پنهان است؛ بزنید تا نمایش داده شود"}
+                    icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)}>{p.is_active ? "عدم نمایش" : "نمایش"}</Button>
                   <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
                 </div>
               </li>

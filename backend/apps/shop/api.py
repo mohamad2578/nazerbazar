@@ -264,6 +264,8 @@ class MyShopProductViewSet(ScopedModelViewSet):
         allowed = self.UNIT_FIELDS.get(unit)
         if not allowed:
             raise PermissionDenied("ثبت و ویرایش کالا با واحد خرید، واحد فروش یا مدیر فروشگاه است.")
+        if unit == "sales" and creating:
+            allowed = allowed | {"stock"}        # موجودی اولیه هنگام تعریف کالای تازه (در دفتر انبار «موجودی اولیه» ثبت می‌شود)؛ بعداً فقط با فاکتور خرید و انبارگردانی عوض می‌شود
         extra = set(serializer.validated_data) - allowed - computed
         if unit == "purchasing" and creating and serializer.validated_data.get("price") == 0:
             extra.discard("price")        # «بدون قیمت» یعنی قیمت‌گذاری با واحد فروش

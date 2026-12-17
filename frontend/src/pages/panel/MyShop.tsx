@@ -151,7 +151,7 @@ export default function MyShop() {
   );
 }
 
-type VRow = { id: number; weight: string; stock: string; active: boolean };
+type VRow = { id: number; weight: string; consumer: string | null; sale: string | null; stock: string; active: boolean };
 let vSeq = 0;
 const newKey = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -181,7 +181,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const hadWeight = !!product?.price_per_kg && !!product?.weight_kg;
   // چند وزن همزمان (فقط در ساخت کالای تازه یا افزودن وزن به گروه): هر وزن یک ردیف با موجودی و نمایش/عدم نمایش خودش
   const [multi, setMulti] = useState(!product);
-  const [rows, setRows] = useState<VRow[]>([{ id: ++vSeq, weight: "", stock: "", active: true }]);
+  const [rows, setRows] = useState<VRow[]>([{ id: ++vSeq, weight: "", consumer: null, sale: null, stock: "", active: true }]);
   const [prog, setProg] = useState("");
   const patchRow = (id: number, v: Partial<VRow>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...v } : x)));
   const [weighted, setWeighted] = useState(hadWeight || !!seed);
@@ -201,9 +201,12 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   const kgNum = (w: string) => Number(toEn(w).replace(/[,٬،\s]/g, "").replace("٫", ".")) || 0;
-  const rowPrice = (w: string) => Math.round((perKgRial * kgNum(w)) / 10) * 10;
-  const rowSale = (w: string) => Math.round((rowPrice(w) * (1 - dPctIn / 100)) / 10) * 10;
-  const validRows = rows.filter((r) => kgNum(r.weight) > 0);
+  // هر ردیف: قیمت مصرف‌کننده و قیمت فروش یا خودکار (قیمت هر کیلو × وزن، منهای تخفیف) یا دستی
+  const rowPrice = (r: VRow) => (r.consumer != null ? toRial(r.consumer || "0") : Math.round((perKgRial * kgNum(r.weight)) / 10) * 10);
+  const rowSale = (r: VRow) => (r.sale != null ? toRial(r.sale || "0") : Math.round((rowPrice(r) * (1 - dPctIn / 100)) / 10) * 10);
+  const rowOk = (r: VRow) => kgNum(r.weight) > 0 && rowPrice(r) > 0 && rowSale(r) > 0 && rowSale(r) <= rowPrice(r);
+  const validRows = rows.filter(rowOk);
+  const badRows = rows.filter((r) => kgNum(r.weight) > 0 && !rowOk(r)).length;
   const m = useMutation({
     mutationFn: async () => {
       if (multi && weighted && !product && !isPur) {
@@ -219,14 +222,14 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           fd.set("description", f.description);
           fd.set("unit", f.unit);
           if (!isSales) fd.set("brand", f.brand);
-          fd.set("price_per_kg", String(perKgRial));
+          fd.set("price_per_kg", String(Math.round(rowPrice(r) / kgNum(r.weight))));
           fd.set("weight_kg", String(kgNum(r.weight)));
-          fd.set("price", String(rowSale(r.weight)));
+          fd.set("price", String(rowSale(r)));
           fd.set("is_available", "true");
           fd.set("is_active", String(r.active));
           if (f.category) fd.set("category", String(f.category));
           if (featured) {
-            if (!isSales) fd.set("stock", r.stock);
+            fd.set("stock", r.stock);
             fd.set("per_user_limit", f.per_user_limit);
             fd.set("order", f.order || "0");
           }
@@ -277,7 +280,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
       open
       onClose={onClose}
       title={product ? "ویرایش محصول" : seed ? "افزودن وزن دیگر" : "محصول جدید فروشگاه"}
-      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (multi && weighted && !product && !isPur ? !(perKgRial > 0 && validRows.length) : ((!isPur && !weighted && !f.price) || saleTooHigh || (weighted && !isPur && !(saleRial > 0))))} onClick={() => m.mutate()}>{prog || (multi && weighted && !product && !isPur && validRows.length > 1 ? `ذخیره ${num(validRows.length)} وزن` : "ذخیره")}</Button>}
+      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (multi && weighted && !product && !isPur ? !validRows.length || badRows > 0 : ((!isPur && !weighted && !f.price) || saleTooHigh || (weighted && !isPur && !(saleRial > 0))))} onClick={() => m.mutate()}>{prog || (multi && weighted && !product && !isPur && validRows.length > 1 ? `ذخیره ${num(validRows.length)} وزن` : "ذخیره")}</Button>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="تصویر محصول" error={err.image} className="sm:col-span-2">
@@ -299,21 +302,27 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           {weighted && multi && !product && (
             <div className="space-y-3 rounded-xl border border-brand/40 bg-brand-soft/30 p-3 sm:col-span-2">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="قیمت هر کیلو (برای همه وزن‌ها)" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
-                <Field label="تخفیف (٪)" hint="۰ = بدون تخفیف"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>
+                <Field label="قیمت هر کیلو (کمکی)" hint="اختیاری: اگر پر کنید قیمت مصرف‌کننده‌ی هر ردیف از روی وزنش خودکار پر می‌شود" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
+                <Field label="تخفیف (٪)" hint="قیمت فروش ردیف‌ها را از روی قیمت مصرف‌کننده خودکار پر می‌کند"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>
               </div>
               <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                <div className={cx("hidden items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2 text-[11px] text-muted sm:grid", !isSales ? "sm:grid-cols-[6rem_1fr_1fr_5rem_3rem]" : "sm:grid-cols-[6rem_1fr_1fr_5rem_3rem]")}>
-                  <span>وزن (کیلو)</span><span>قیمت مصرف‌کننده</span><span>قیمت فروش</span><span>{!isSales ? "موجودی" : ""}</span><span />
+                <div className="hidden grid-cols-[5.5rem_1fr_1fr_5.5rem_5.5rem] items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2 text-[11px] text-muted sm:grid">
+                  <span>وزن (کیلو)</span><span>قیمت مصرف‌کننده</span><span>قیمت فروش</span><span>موجودی</span><span />
                 </div>
                 {rows.map((r) => {
                   const w = kgNum(r.weight);
+                  const cons = rowPrice(r), sale = rowSale(r);
+                  const bad = w > 0 && sale > cons;
                   return (
-                    <div key={r.id} className={cx("grid grid-cols-2 items-center gap-2 border-b border-line px-3 py-2.5 last:border-0 sm:grid-cols-[6rem_1fr_1fr_5rem_3rem]", !r.active && "bg-surface-2/50")}>
-                      <Input inputMode="decimal" placeholder="مثلا ۲" aria-label="وزن به کیلوگرم" value={r.weight} onChange={(e) => patchRow(r.id, { weight: e.target.value })} dir="ltr" className="text-left" />
-                      <div className="text-sm tabular text-muted">{w > 0 && perKgRial > 0 ? toman(rowPrice(r.weight)) : "—"}</div>
-                      <div className={cx("text-sm font-bold tabular", r.active ? "text-ok" : "text-muted")}>{w > 0 && perKgRial > 0 ? toman(rowSale(r.weight)) : "—"}</div>
-                      {!isSales ? <Input type="number" min={0} placeholder="موجودی" aria-label="موجودی" value={r.stock} onChange={(e) => patchRow(r.id, { stock: e.target.value })} dir="ltr" className="text-left" /> : <span />}
+                    <div key={r.id} className={cx("grid grid-cols-2 items-end gap-2 border-b border-line px-3 py-2.5 last:border-0 sm:grid-cols-[5.5rem_1fr_1fr_5.5rem_5.5rem] sm:items-center", !r.active && "bg-surface-2/50")}>
+                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">وزن (کیلو)</span>
+                        <Input inputMode="decimal" placeholder="مثلا ۲" aria-label="وزن به کیلوگرم" value={r.weight} onChange={(e) => patchRow(r.id, { weight: e.target.value })} dir="ltr" className="text-left" /></label>
+                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">قیمت مصرف‌کننده</span>
+                        <PriceInput aria-label="قیمت مصرف‌کننده" onFocus={(e) => e.target.select()} value={r.consumer ?? (w > 0 && cons > 0 ? String(toToman(cons)) : "")} onChange={(v) => patchRow(r.id, { consumer: v, sale: r.sale })} /></label>
+                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">قیمت فروش</span>
+                        <PriceInput aria-label="قیمت فروش" onFocus={(e) => e.target.select()} className={bad ? "border-danger" : "font-bold text-ok"} value={r.sale ?? (w > 0 && sale > 0 ? String(toToman(sale)) : "")} onChange={(v) => patchRow(r.id, { sale: v })} /></label>
+                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">موجودی</span>
+                        <Input type="number" min={0} placeholder="موجودی" aria-label="موجودی" value={r.stock} onChange={(e) => patchRow(r.id, { stock: e.target.value })} dir="ltr" className="text-left" /></label>
                       <div className="col-span-2 flex items-center justify-between gap-1 sm:col-span-1 sm:justify-end">
                         <button type="button" onClick={() => patchRow(r.id, { active: !r.active })} title={r.active ? "عدم نمایش در فروشگاه" : "نمایش در فروشگاه"} aria-label={r.active ? "عدم نمایش" : "نمایش"}
                           className={cx("inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs transition-colors", r.active ? "text-ok hover:bg-ok-soft" : "bg-surface-2 text-muted hover:bg-line")}>
@@ -321,11 +330,12 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
                         </button>
                         {rows.length > 1 && <button type="button" onClick={() => setRows((x) => x.filter((y) => y.id !== r.id))} aria-label="حذف ردیف" className="grid size-9 place-items-center rounded-lg text-danger hover:bg-danger-soft"><Trash2 className="size-4" /></button>}
                       </div>
+                      {bad && <p className="col-span-2 text-xs text-danger sm:col-span-5">قیمت فروش نباید از قیمت مصرف‌کننده بیشتر باشد.</p>}
                     </div>
                   );
                 })}
               </div>
-              <Button type="button" size="sm" variant="secondary" icon={<Plus className="size-4" />} onClick={() => setRows((x) => [...x, { id: ++vSeq, weight: "", stock: "", active: true }])}>افزودن ردیف</Button>
+              <Button type="button" size="sm" variant="secondary" icon={<Plus className="size-4" />} onClick={() => setRows((x) => [...x, { id: ++vSeq, weight: "", consumer: null, sale: null, stock: "", active: true }])}>افزودن ردیف</Button>
               <p className="text-xs leading-6 text-muted">هر وزن یک محصول جداگانه با موجودی و فاکتور خودش است؛ در فروشگاه یک کارت با انتخاب وزن دیده می‌شود. ردیفی که «عدم نمایش» باشد برای مشتری دیده نمی‌شود و بعداً با دکمه‌ی چشم در لیست محصولات دوباره نمایش داده می‌شود.</p>
               {err.name && <p className="text-xs text-danger">{err.name}</p>}
             </div>

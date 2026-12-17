@@ -801,8 +801,11 @@ class StaffUnitTests(Base):
         # سرپرست فروش هم می‌تواند وزن جدیدی به گروه اضافه کند
         r = self.c(self.u["sales"]).post("/api/shop-products/", {
             "name": "مرغ منجمد ۵ کیلویی", "unit": "kg", "price_per_kg": 2_000_000, "weight_kg": "5", "price": 10_000_000,
-            "variant_group": "g1", "variant_label": "5 کیلو"}, format="json")
+            "variant_group": "g1", "variant_label": "5 کیلو", "stock": 3}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
+        # موجودی اولیه هنگام ساخت مجاز است و در دفتر انبار ثبت می‌شود؛ ولی بعداً سرپرست فروش نمی‌تواند آن را دست بزند
+        self.assertEqual(ShopProduct.objects.get(pk=r.data["id"]).stock, 3)
+        self.assertEqual(self.c(self.u["sales"]).patch(f"/api/shop-products/{r.data['id']}/", {"stock": 99}, format="json").status_code, 403)
 
     def test_pick_receipt_shows_total_but_never_to_warehouse(self):
         self._buy()

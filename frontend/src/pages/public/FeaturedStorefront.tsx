@@ -153,39 +153,45 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
             {cards.map(({ p, variants }) => {
               if (variants.length > 1) {
                 return (
-                  <Card key={p.variant_group} className="flex gap-3 p-3">
-                    <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
-                      {variants.find((v) => v.image)?.image
-                        ? <img src={variants.find((v) => v.image)!.image!} alt="" loading="lazy" className="size-full object-contain p-1.5" />
-                        : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
+                  <Card key={p.variant_group} className="min-w-0 p-3">
+                    <div className="flex items-center gap-3">
+                      <div className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-20">
+                        {variants.find((v) => v.image)?.image
+                          ? <img src={variants.find((v) => v.image)!.image!} alt="" loading="lazy" className="size-full object-contain p-1.5" />
+                          : <span className="grid size-full place-items-center text-muted"><Package className="size-7" /></span>}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold leading-6">{baseName(p)}</div>
+                        <div className="text-[11px] leading-5 text-muted">وزن مورد نظر را انتخاب کنید؛ می‌توانید چند وزن را هم‌زمان بخرید.</div>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold leading-6">{baseName(p)}</div>
-                      <div className="text-[11px] text-muted">وزن مورد نظر را انتخاب کنید؛ می‌توانید چند وزن را هم‌زمان بخرید.</div>
-                      <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
-                        {variants.map((v) => {
-                          const vout = v.sold_out || !v.is_available;
-                          const vq = cart[`p${v.id}`] ?? 0;
-                          const vreached = v.per_user_limit != null && vq >= v.per_user_limit;
-                          return (
-                            <li key={v.id} className={cx("flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2", vout && "opacity-60")}>
-                              <div className="w-24 shrink-0 text-sm font-bold">{v.variant_label || v.name}</div>
-                              <div className="min-w-0 flex-1">
-                                {v.old_price && v.old_price > v.price && <span className="ml-2 text-[11px] text-muted"><s className="whitespace-nowrap tabular">{toman(v.old_price, false)}</s></span>}
+                    <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
+                      {variants.map((v) => {
+                        const vout = v.sold_out || !v.is_available;
+                        const vq = cart[`p${v.id}`] ?? 0;
+                        const vreached = v.per_user_limit != null && vq >= v.per_user_limit;
+                        return (
+                          <li key={v.id} className={cx("flex items-center gap-3 px-3 py-2.5", vout && "opacity-60")}>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-baseline gap-x-2">
+                                <span className="text-sm font-bold">{v.variant_label || v.name}</span>
+                                {v.discount_percent ? <Badge tone="danger" className="!px-1.5 text-[10px]">{num(v.discount_percent)}٪</Badge> : null}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                                 <span className="whitespace-nowrap font-bold tabular text-ok">{toman(v.price)}</span>
-                                {v.discount_percent ? <Badge tone="danger" className="mr-2 !px-1.5 text-[10px]">{num(v.discount_percent)}٪</Badge> : null}
-                                {v.per_user_limit != null && <div className="text-[10px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
+                                {v.old_price && v.old_price > v.price && <s className="whitespace-nowrap text-[11px] text-muted tabular">{toman(v.old_price, false)}</s>}
                               </div>
-                              <div className="w-full shrink-0 sm:w-32">
-                                {vout ? <div className="grid h-9 place-items-center rounded-lg bg-surface-2 text-xs text-muted">ناموجود</div>
-                                  : vq ? <Stepper qty={vq} max={vreached ? vq : undefined} onChange={(q) => setQty(`p${v.id}`, q)} full />
-                                  : <button onClick={() => setQty(`p${v.id}`, 1)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-brand text-sm text-brand-ink transition-colors hover:bg-brand-strong"><Plus className="size-4" /> افزودن</button>}
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
+                              {v.per_user_limit != null && <div className="text-[10px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
+                            </div>
+                            <div className="w-28 shrink-0 sm:w-32">
+                              {vout ? <div className="grid h-9 place-items-center rounded-lg bg-surface-2 text-xs text-muted">ناموجود</div>
+                                : vq ? <Stepper qty={vq} max={vreached ? vq : undefined} onChange={(q) => setQty(`p${v.id}`, q)} full />
+                                : <button onClick={() => setQty(`p${v.id}`, 1)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-brand text-sm text-brand-ink transition-colors hover:bg-brand-strong"><Plus className="size-4" /> افزودن</button>}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </Card>
                 );
               }

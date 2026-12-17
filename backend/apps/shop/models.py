@@ -91,6 +91,10 @@ class ShopProduct(TimeStamped):
     # کالای وزنی (برنج، شکر، حبوبات…): قیمت هر کیلو × وزن بسته = قیمت مصرف‌کننده؛ قیمت فروش همان قیمت با تخفیف است
     price_per_kg = models.PositiveBigIntegerField("قیمت هر کیلوگرم (ریال)", null=True, blank=True)
     weight_kg = models.DecimalField("وزن بسته (کیلوگرم)", max_digits=8, decimal_places=3, null=True, blank=True)
+    # گروه وزن‌ها: چند وزن یک کالا (مثلا مرغ منجمد ۱، ۲ و ۳ کیلویی) هر کدام یک محصول مستقل با موجودی/فاکتور/سفارش خودش‌اند؛
+    # این دو فیلد فقط برای نمایش در ویترین است (یک کارت با انتخاب وزن). گروه خالی = محصول تکی.
+    variant_group = models.CharField("گروه وزن‌ها", max_length=40, blank=True, db_index=True)
+    variant_label = models.CharField("برچسب وزن", max_length=40, blank=True)
     sku = models.CharField("کد کالا / بارکد", max_length=40, blank=True)
     min_stock = models.PositiveIntegerField("حد سفارش مجدد", default=0, help_text="با رسیدن موجودی به این عدد هشدار کمبود داده می‌شود")
     shelf = models.CharField("محل قفسه", max_length=40, blank=True)

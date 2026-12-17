@@ -780,6 +780,30 @@ class StaffUnitTests(Base):
         pub = [p for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data if p["id"] == pid][0]
         self.assertEqual((pub["price_per_kg"], pub["weight_kg"]), (1_000_000, "10.000"))
 
+    def test_weight_variants_share_a_group_but_stay_separate_products(self):
+        """چند وزن یک کالا: هر وزن محصول مستقل (موجودی/سفارش خودش) است و فقط با variant_group در ویترین کنار هم می‌آید."""
+        from apps.shop.models import ShopProduct
+
+        mgr = self.c(self.owner)
+        ids = []
+        for kg, stock in (("1", 10), ("2", 5), ("3", 0)):
+            r = mgr.post("/api/shop-products/", {
+                "name": f"مرغ منجمد {kg} کیلویی", "unit": "kg", "price_per_kg": 2_000_000, "weight_kg": kg, "price": 2_000_000 * int(kg),
+                "stock": stock, "variant_group": "g1", "variant_label": f"{kg} کیلو"}, format="json")
+            self.assertEqual(r.status_code, 201, r.data)
+            ids.append(r.data["id"])
+        rows = ShopProduct.objects.filter(pk__in=ids)
+        self.assertEqual({p.variant_group for p in rows}, {"g1"})
+        self.assertEqual(sorted(p.stock for p in rows), [0, 5, 10])
+        pub = [p for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data if p["id"] in ids]
+        self.assertEqual(len(pub), 3)
+        self.assertTrue(all(p["variant_group"] == "g1" and p["variant_label"] for p in pub))
+        # سرپرست فروش هم می‌تواند وزن جدیدی به گروه اضافه کند
+        r = self.c(self.u["sales"]).post("/api/shop-products/", {
+            "name": "مرغ منجمد ۵ کیلویی", "unit": "kg", "price_per_kg": 2_000_000, "weight_kg": "5", "price": 10_000_000,
+            "variant_group": "g1", "variant_label": "5 کیلو"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+
     def test_pick_receipt_shows_total_but_never_to_warehouse(self):
         self._buy()
         self._windows()

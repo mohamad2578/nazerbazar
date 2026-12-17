@@ -10,12 +10,16 @@ type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
   per_user_limit: number | null; price_per_kg?: number | null; weight_kg?: string | null;
+  variant_group?: string; variant_label?: string;
 };
 type Bundle = {
   id: number; title: string; description: string; image: string | null; price: number; items_total: number; list_total: number;
   sold_out: boolean;
   items: { product: number; quantity: number; name: string; image: string | null; unit_display: string }[];
 };
+
+/** نام پایه‌ی گروه وزن‌ها: نام محصول بدون برچسب وزن («مرغ منجمد ۲ کیلویی» ← «مرغ منجمد») */
+const baseName = (p: Product) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
 
 const listPrice = (p: Product) => Math.max(p.old_price ?? 0, p.price);
 
@@ -42,6 +46,22 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
   }, [cart, cartKey]);
 
   const items = products.data ?? [];
+  // محصولات با «گروه وزن» یکسان در یک کارت می‌آیند؛ مشتری وزن را انتخاب می‌کند و همان محصول به سبد می‌رود
+  const [picked, setPicked] = useState<Record<string, number>>({});
+  const cards = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    const order: (Product | string)[] = [];
+    for (const p of items) {
+      if (!p.variant_group) { order.push(p); continue; }
+      if (!map.has(p.variant_group)) { map.set(p.variant_group, []); order.push(p.variant_group); }
+      map.get(p.variant_group)!.push(p);
+    }
+    return order.map((o) => {
+      if (typeof o !== "string") return { p: o, variants: [o] };
+      const vs = map.get(o)!.sort((a, b) => Number(a.weight_kg ?? 0) - Number(b.weight_kg ?? 0));
+      return { p: vs.find((v) => v.id === picked[o]) ?? vs.find((v) => !v.sold_out && v.is_available) ?? vs[0], variants: vs };
+    });
+  }, [items, picked]);
   const packs = bundles.data ?? [];
 
   const lines = useMemo<CartLine[]>(() => {
@@ -130,12 +150,12 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
           <Card><p className="p-6 text-center text-sm text-muted">هنوز کالایی ثبت نشده است.</p></Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {items.map((p) => {
+            {cards.map(({ p, variants }) => {
               const out = p.sold_out || !p.is_available;
               const qty = cart[`p${p.id}`] ?? 0;
               const reached = p.per_user_limit != null && qty >= p.per_user_limit;
               return (
-                <Card key={p.id} className={cx("flex gap-3 p-3", out && "opacity-70")}>
+                <Card key={p.variant_group || p.id} className={cx("flex gap-3 p-3", out && "opacity-70")}>
                   <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
                     {p.image
                       ? <img src={p.image} alt="" loading="lazy" className="size-full object-contain p-1.5" />
@@ -144,7 +164,17 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     {out && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <div className="line-clamp-2 text-sm font-semibold leading-5">{p.name}</div>
+                    <div className="line-clamp-2 text-sm font-semibold leading-5">{variants.length > 1 ? baseName(p) : p.name}</div>
+                    {variants.length > 1 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1" role="radiogroup" aria-label="انتخاب وزن">
+                        {variants.map((v) => (
+                          <button key={v.id} type="button" role="radio" aria-checked={v.id === p.id} onClick={() => setPicked((x) => ({ ...x, [p.variant_group!]: v.id }))}
+                            className={cx("h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors", v.id === p.id ? "border-brand bg-brand text-brand-ink" : "border-line-strong bg-surface hover:border-brand/60", (v.sold_out || !v.is_available) && v.id !== p.id && "text-muted line-through")}>
+                            {v.variant_label || v.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="mt-0.5 truncate text-[11px] text-muted">{[p.brand, p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · کیلویی ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`].filter(Boolean).join(" · ")}</div>
                     <div className="mt-1.5">
                       {p.old_price && p.old_price > p.price && (

@@ -80,6 +80,7 @@ class ShopProductSerializer(serializers.ModelSerializer):
             "is_available", "is_active", "order", "created_at",
             "status", "status_display", "reviewed_at", "review_note", "is_special",
             "stock", "per_user_limit", "sold_out", "sku", "min_stock", "shelf", "cost_price", "price_per_kg", "weight_kg",
+            "variant_group", "variant_label",
         ]
         # قیمت تمام‌شده فقط از فاکتور خرید به‌روز می‌شود
         read_only_fields = ["store", "status", "reviewed_at", "review_note", "cost_price"]
@@ -238,7 +239,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
     UNIT_FIELDS = {
         "purchasing": {"category", "name", "description", "image", "unit", "brand", "sku", "min_stock", "shelf", "stock", "per_user_limit"},
         "sales": {"category", "name", "description", "image", "unit", "price", "old_price", "is_available", "is_active", "is_special",
-                  "order", "per_user_limit", "price_per_kg", "weight_kg"},
+                  "order", "per_user_limit", "price_per_kg", "weight_kg", "variant_group", "variant_label"},
     }
 
     @staticmethod

@@ -54,6 +54,8 @@ export default function MyShop() {
     return <Card><Empty title="فروشگاه شما هنوز فعال نشده است">پس از تایید اتحادیه، می‌توانید محصولات فروشگاه خود را اضافه کنید.</Empty></Card>;
 
   const rows = q.data?.results ?? [];
+  // وزن‌های یک کالا (گروه وزن یکسان) در یک کارت جمع می‌شوند
+  const cards = groupVariants(rows);
   return (
     <div className="space-y-4">
       <PageHeader
@@ -95,7 +97,9 @@ export default function MyShop() {
         </Card>
       ) : (
         <div className="grid gap-2.5 lg:grid-cols-2">
-          {rows.map((p) => {
+          {cards.map((g) => {
+            if (g.length > 1) return <VariantCard key={g[0].variant_group} g={g} featured={featured} canAdd={featured && unitOf(user!) !== "purchasing"} onEdit={setEditing} onAdd={setAddTo} toggle={toggle} del={del} />;
+            const p = g[0];
             const soldOut = !p.is_available || (featured && p.sold_out);
             const dim = !p.is_active || soldOut;
             const wnote = p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`;
@@ -148,6 +152,73 @@ export default function MyShop() {
       {catsOpen && <CategoriesSheet onClose={() => setCatsOpen(false)} />}
       {featured && <BundlesSection products={rows} />}
     </div>
+  );
+}
+
+const kgOfLabel = (p: ShopProductT) => Number(p.weight_kg) || parseFloat((p.variant_label ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0;
+function groupVariants(rows: ShopProductT[]): ShopProductT[][] {
+  const map = new Map<string, ShopProductT[]>();
+  const out: ShopProductT[][] = [];
+  for (const p of rows) {
+    if (!p.variant_group) { out.push([p]); continue; }
+    let g = map.get(p.variant_group);
+    if (!g) { g = []; map.set(p.variant_group, g); out.push(g); }
+    g.push(p);
+  }
+  out.forEach((g) => g.sort((a, b) => kgOfLabel(a) - kgOfLabel(b)));
+  return out;
+}
+const groupTitle = (p: ShopProductT) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
+
+/** کارت یک کالای چندوزنی: همهٔ وزن‌ها در یک کارت، هر وزن با موجودی، نمایش/عدم‌نمایش و ویرایش خودش */
+function VariantCard({ g, featured, canAdd, onEdit, onAdd, toggle, del }: {
+  g: ShopProductT[]; featured: boolean; canAdd: boolean; onEdit: (p: ShopProductT) => void; onAdd: (p: ShopProductT) => void;
+  toggle: { mutate: (p: ShopProductT) => void }; del: { mutate: (id: number) => void };
+}) {
+  const first = g[0];
+  const img = g.find((x) => x.image)?.image;
+  const allHidden = g.every((x) => !x.is_active);
+  return (
+    <Card className="flex min-w-0 items-start gap-3 p-3 lg:col-span-2">
+      <div className={cx("relative size-20 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-24", allHidden && "opacity-60")}>
+        {img ? <img src={img} alt="" loading="lazy" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-7" /></span>}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="text-sm font-semibold leading-6">{groupTitle(first)}</div>
+          <Badge tone="brand">{num(g.length)} وزن</Badge>
+        </div>
+        <div className="text-[11px] text-muted">{[first.category_name || "بدون دسته", first.brand].filter(Boolean).join(" · ")}</div>
+        <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+          {g.map((p) => {
+            const soldOut = !p.is_available || (featured && p.sold_out);
+            return (
+              <li key={p.id} className={cx("flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2", (!p.is_active || soldOut) && "bg-surface-2/50")}>
+                <div className="w-24 shrink-0 text-sm font-bold">{p.variant_label || p.name}</div>
+                <div className="min-w-[9rem] flex-1">
+                  <span className="whitespace-nowrap font-bold tabular text-ok">{toman(p.price)}</span>
+                  {p.old_price && p.old_price > p.price ? <span className="mr-2 whitespace-nowrap text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
+                  {p.discount_percent ? <span className="mr-2 rounded-md bg-danger-soft px-1.5 py-0.5 text-[10px] font-bold text-danger">{num(p.discount_percent)}٪</span> : null}
+                  <div className="mt-1 flex flex-wrap gap-1 text-[11px]">
+                    {!p.is_active && <Badge tone="neutral">پنهان</Badge>}
+                    {soldOut && <Badge tone="danger">{featured && p.sold_out ? "تمام شد" : "ناموجود"}</Badge>}
+                    {featured && <span className="rounded-md bg-surface-2 px-1.5 py-0.5">موجودی: <b className="tabular">{p.stock == null ? "∞" : num(p.stock)}</b></span>}
+                    {featured && p.per_user_limit != null && <span className="rounded-md bg-surface-2 px-1.5 py-0.5">سقف: <b className="tabular">{num(p.per_user_limit)}</b></span>}
+                  </div>
+                </div>
+                <div className="flex w-full justify-end gap-1 sm:mr-auto sm:w-auto">
+                  <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} onClick={() => onEdit(p)}>ویرایش</Button>
+                  <Button size="sm" variant="ghost" aria-label={p.is_active ? "عدم نمایش" : "نمایش"} title={p.is_active ? "عدم نمایش در فروشگاه" : "نمایش در فروشگاه"}
+                    icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
+                  <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {canAdd && <div className="mt-2"><Button size="sm" variant="soft" icon={<Plus className="size-4" />} onClick={() => onAdd(first)}>وزن دیگر</Button></div>}
+      </div>
+    </Card>
   );
 }
 

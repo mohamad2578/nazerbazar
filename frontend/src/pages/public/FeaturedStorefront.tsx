@@ -121,7 +121,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                           {it.image
                             ? <img src={it.image} alt="" className="size-8 shrink-0 rounded-lg object-cover" />
                             : <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted"><Package className="size-4" /></span>}
-                          <span className="min-w-0 flex-1 truncate">{it.name}</span>
+                          <span className="min-w-0 flex-1">{it.name}</span>
                           <span className="text-xs text-muted tabular">× {num(it.quantity)}</span>
                         </li>
                       ))}
@@ -153,7 +153,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
             {cards.map(({ p, variants }) => {
               if (variants.length > 1) {
                 return (
-                  <Card key={p.variant_group} className="flex gap-3 p-3 sm:col-span-2">
+                  <Card key={p.variant_group} className="flex gap-3 p-3">
                     <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
                       {variants.find((v) => v.image)?.image
                         ? <img src={variants.find((v) => v.image)!.image!} alt="" loading="lazy" className="size-full object-contain p-1.5" />

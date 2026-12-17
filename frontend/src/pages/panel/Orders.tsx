@@ -212,7 +212,7 @@ export function OrderSheet({ order: orderProp, canAct, unit, isHead, onClose }: 
         {order.items.map((it, i) => (
           <div key={i} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
             <div className="min-w-0">
-              <div className="truncate">{it.name}</div>
+              <div className="font-medium leading-6">{it.name}</div>
               <div className="text-xs text-muted">
                 {hidePrices ? `${num(it.quantity)} ${it.unit_display}` : `${toman(it.price)} × ${num(it.quantity)} ${it.unit_display}`}
                 {it.bundle_name && <span className="text-brand"> · بسته «{it.bundle_name}»</span>}

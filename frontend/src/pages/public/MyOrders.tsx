@@ -67,7 +67,7 @@ export default function MyOrders() {
               {o.items.map((it, i) => (
                 <div key={i} className="flex items-start justify-between gap-2 py-2 text-sm">
                   <span className="min-w-0">
-                    <span className="block truncate">{it.name} <span className="text-xs text-muted">× {num(it.quantity)}</span></span>
+                    <span className="block">{it.name} <span className="text-xs text-muted">× {num(it.quantity)}</span></span>
                     {it.bundle_name && <span className="text-[11px] text-brand">از بسته «{it.bundle_name}»</span>}
                   </span>
                   <span className="shrink-0 text-left">

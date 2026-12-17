@@ -160,7 +160,8 @@ input[type="number"]::-webkit-inner-spin-button {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-.page-in { animation: page-in 0.22s ease-out both; }
+/* بدون fill-mode: بعد از پایان انیمیشن هیچ transform باقی نمی‌ماند، وگرنه عناصر fixed (برگه‌ها و مودال‌ها) داخل main گیر می‌افتند */
+.page-in { animation: page-in 0.22s ease-out; }
 
 /* نوار قیمت: موقعیت قیمت فروشگاه نسبت به سقف مجاز؛ عنصر شاخص هویت بصری */
 .pricebar { position: relative; height: 6px; border-radius: 999px; background: var(--surface-2); }

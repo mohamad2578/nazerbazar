@@ -16,6 +16,9 @@ type Slide = {
   is_active: boolean;
 };
 
+// عنوان خالی یا فقط نقطه یعنی متن روی خود تصویر بنر است؛ پس روی آن متن و سایه نمی‌گذاریم
+const hasText = (s: Slide) => s.title.replace(/[\s.\-_]/g, "").length > 0 || !!s.subtitle.trim();
+
 /** اسلایدشوی تبلیغاتی/اطلاع‌رسانی صفحه اصلی؛ داده از /api/public/slides/ (مدیریت از پنل مدیر کل). */
 export default function HeroSlider() {
   const q = useQuery({ queryKey: ["slides"], queryFn: () => api.get<Slide[]>("/public/slides/"), staleTime: 300_000 });
@@ -24,6 +27,8 @@ export default function HeroSlider() {
   const [paused, setPaused] = useState(false);
   const touchStart = useRef<number | null>(null);
   const total = slides.length;
+  // قاب اسلایدر هم‌نسبت با تصویر اولین اسلاید می‌شود (بین ۱.۶ تا ۳.۲) تا تصویر کامل و بدون حاشیه پر شود
+  const [ratio, setRatio] = useState(2.2);
 
   const next = () => setIndex((i) => (i + 1) % total);
   const prev = () => setIndex((i) => (i - 1 + total) % total);
@@ -65,19 +70,19 @@ export default function HeroSlider() {
       aria-roledescription="carousel"
       aria-label="اطلاعیه‌ها و بنرهای صفحه اصلی"
     >
-      <div className="relative aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full sm:aspect-[21/9]">
+      <div className="relative w-full" style={{ aspectRatio: ratio }}>
         {slides.map((slide, i) => (
           <div key={slide.id} className={cx("absolute inset-0 transition-opacity duration-700", i === index ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0")} aria-hidden={i !== index} inert={i !== index}>
             {/* هر نسبت/اندازه‌ای از تصویر کامل و بدون کشیدگی دیده می‌شود؛ فضای خالی با نسخهٔ محوشدهٔ خود تصویر پر می‌شود */}
             <img src={slide.image} alt="" aria-hidden loading="lazy" decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-80 blur-2xl" onError={(e) => (e.currentTarget.style.display = "none")} />
-            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onError={(e) => (e.currentTarget.style.display = "none")} />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />
+            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onLoad={(e) => { if (i === 0 && e.currentTarget.naturalHeight) setRatio(Math.min(3.2, Math.max(1.6, e.currentTarget.naturalWidth / e.currentTarget.naturalHeight))); }} onError={(e) => (e.currentTarget.style.display = "none")} />
+            {hasText(slide) && <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />}
             {slide.link_url && (/^https?:\/\//.test(slide.link_url) ? (
-              <a href={slide.link_url} target="_blank" rel="noreferrer" aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
+              <a href={slide.link_url} aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
             ) : (
               <Link to={slide.link_url} aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
             ))}
-            <div className="absolute inset-0 z-20 flex max-w-xl flex-col justify-end p-5 text-white sm:justify-center sm:p-10">
+            {hasText(slide) && <div className="absolute inset-0 z-20 flex max-w-xl flex-col justify-end p-5 text-white sm:justify-center sm:p-10">
               <h2 className="text-balance text-xl font-extrabold leading-snug sm:text-3xl">{slide.title}</h2>
               {slide.subtitle && <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/85 sm:text-sm">{slide.subtitle}</p>}
               {slide.link_url && (
@@ -87,7 +92,7 @@ export default function HeroSlider() {
                   </span>
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         ))}
       </div>

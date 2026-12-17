@@ -151,7 +151,7 @@ export default function MyShop() {
   );
 }
 
-type VRow = { id: number; weight: string; consumer: string | null; sale: string | null; stock: string; active: boolean };
+type VRow = { id: number; weight: string; consumer: string | null; sale: string | null; disc: string | null; stock: string; active: boolean };
 let vSeq = 0;
 const newKey = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -186,7 +186,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const hadWeight = !!product?.price_per_kg && !!product?.weight_kg;
   // چند وزن همزمان (فقط در ساخت کالای تازه یا افزودن وزن به گروه): هر وزن یک ردیف با موجودی و نمایش/عدم نمایش خودش
   const [multi, setMulti] = useState(!product);
-  const [rows, setRows] = useState<VRow[]>([{ id: ++vSeq, weight: "", consumer: null, sale: null, stock: "", active: true }]);
+  const [rows, setRows] = useState<VRow[]>([{ id: ++vSeq, weight: "", consumer: null, sale: null, disc: null, stock: "", active: true }]);
   const [prog, setProg] = useState("");
   const patchRow = (id: number, v: Partial<VRow>) => setRows((r) => r.map((x) => (x.id === id ? { ...x, ...v } : x)));
   const [weighted, setWeighted] = useState(hadWeight || !!seed);
@@ -208,7 +208,10 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const kgNum = (w: string) => Number(toEn(w).replace(/[,٬،\s]/g, "").replace("٫", ".")) || 0;
   // هر ردیف: قیمت مصرف‌کننده و قیمت فروش یا خودکار (قیمت هر کیلو × وزن، منهای تخفیف) یا دستی
   const rowPrice = (r: VRow) => (r.consumer != null ? toRial(r.consumer || "0") : Math.round((perKgRial * kgNum(r.weight)) / 10) * 10);
-  const rowSale = (r: VRow) => (r.sale != null ? toRial(r.sale || "0") : Math.round((rowPrice(r) * (1 - dPctIn / 100)) / 10) * 10);
+  const rowDisc = (r: VRow) => Math.min(90, Math.max(0, r.disc != null ? Number(toEn(r.disc)) || 0 : dPctIn));
+  const rowSale = (r: VRow) => (r.sale != null ? toRial(r.sale || "0") : Math.round((rowPrice(r) * (1 - rowDisc(r) / 100)) / 10) * 10);
+  // درصد تخفیف نمایشی: اگر قیمت فروش دستی است از روی دو قیمت حساب می‌شود
+  const rowDiscShown = (r: VRow) => (r.sale != null ? (rowPrice(r) > 0 ? String(Math.max(0, Math.round((1 - rowSale(r) / rowPrice(r)) * 100))) : "0") : r.disc ?? String(dPctIn));
   const rowOk = (r: VRow) => kgNum(r.weight) > 0 && rowPrice(r) > 0 && rowSale(r) > 0 && rowSale(r) <= rowPrice(r);
   const validRows = rows.filter(rowOk);
   const badRows = rows.filter((r) => kgNum(r.weight) > 0 && !rowOk(r)).length;
@@ -325,39 +328,38 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
               )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="قیمت هر کیلو (کمکی)" hint="اختیاری: اگر پر کنید قیمت مصرف‌کننده‌ی هر ردیف از روی وزنش خودکار پر می‌شود" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
-                <Field label="تخفیف (٪)" hint="قیمت فروش ردیف‌ها را از روی قیمت مصرف‌کننده خودکار پر می‌کند"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>
+                <Field label="تخفیف پیش‌فرض (٪)" hint="برای ردیف‌هایی که تخفیف جدا ندارند؛ هر ردیف تخفیف خودش را هم دارد"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>
               </div>
-              <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                <div className="hidden grid-cols-[5.5rem_1fr_1fr_5.5rem_5.5rem] items-center gap-2 border-b border-line bg-surface-2/60 px-3 py-2 text-[11px] text-muted sm:grid">
-                  <span>وزن (کیلو)</span><span>قیمت مصرف‌کننده</span><span>قیمت فروش</span><span>موجودی</span><span />
-                </div>
-                {rows.map((r) => {
+              <div className="space-y-2.5">
+                {rows.map((r, i) => {
                   const w = kgNum(r.weight);
                   const cons = rowPrice(r), sale = rowSale(r);
                   const bad = w > 0 && sale > cons;
                   return (
-                    <div key={r.id} className={cx("grid grid-cols-2 items-end gap-2 border-b border-line px-3 py-2.5 last:border-0 sm:grid-cols-[5.5rem_1fr_1fr_5.5rem_5.5rem] sm:items-center", !r.active && "bg-surface-2/50")}>
-                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">وزن (کیلو)</span>
-                        <Input inputMode="decimal" placeholder="مثلا ۲" aria-label="وزن به کیلوگرم" value={r.weight} onChange={(e) => patchRow(r.id, { weight: e.target.value })} dir="ltr" className="text-left" /></label>
-                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">قیمت مصرف‌کننده</span>
-                        <PriceInput aria-label="قیمت مصرف‌کننده" onFocus={(e) => e.target.select()} value={r.consumer ?? (w > 0 && cons > 0 ? String(toToman(cons)) : "")} onChange={(v) => patchRow(r.id, { consumer: v, sale: r.sale })} /></label>
-                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">قیمت فروش</span>
-                        <PriceInput aria-label="قیمت فروش" onFocus={(e) => e.target.select()} className={bad ? "border-danger" : "font-bold text-ok"} value={r.sale ?? (w > 0 && sale > 0 ? String(toToman(sale)) : "")} onChange={(v) => patchRow(r.id, { sale: v })} /></label>
-                      <label className="text-[11px] text-muted sm:contents"><span className="sm:hidden">موجودی</span>
-                        <Input type="number" min={0} placeholder="موجودی" aria-label="موجودی" value={r.stock} onChange={(e) => patchRow(r.id, { stock: e.target.value })} dir="ltr" className="text-left" /></label>
-                      <div className="col-span-2 flex items-center justify-between gap-1 sm:col-span-1 sm:justify-end">
-                        <button type="button" onClick={() => patchRow(r.id, { active: !r.active })} title={r.active ? "عدم نمایش در فروشگاه" : "نمایش در فروشگاه"} aria-label={r.active ? "عدم نمایش" : "نمایش"}
-                          className={cx("inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs transition-colors", r.active ? "text-ok hover:bg-ok-soft" : "bg-surface-2 text-muted hover:bg-line")}>
-                          {r.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}<span className="sm:hidden">{r.active ? "نمایش" : "عدم نمایش"}</span>
-                        </button>
-                        {rows.length > 1 && <button type="button" onClick={() => setRows((x) => x.filter((y) => y.id !== r.id))} aria-label="حذف ردیف" className="grid size-9 place-items-center rounded-lg text-danger hover:bg-danger-soft"><Trash2 className="size-4" /></button>}
+                    <div key={r.id} className={cx("rounded-xl border border-line bg-surface p-3", !r.active && "bg-surface-2/60")}>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-muted">وزن {num(i + 1)}{!r.active && " · مخفی از فروشگاه"}</span>
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => patchRow(r.id, { active: !r.active })} title={r.active ? "عدم نمایش در فروشگاه" : "نمایش در فروشگاه"} aria-label={r.active ? "عدم نمایش" : "نمایش"}
+                            className={cx("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", r.active ? "text-ok hover:bg-ok-soft" : "bg-surface-2 text-muted hover:bg-line")}>
+                            {r.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}{r.active ? "نمایش" : "عدم نمایش"}
+                          </button>
+                          {rows.length > 1 && <button type="button" onClick={() => setRows((x) => x.filter((y) => y.id !== r.id))} aria-label="حذف ردیف" className="grid size-8 place-items-center rounded-lg text-danger hover:bg-danger-soft"><Trash2 className="size-4" /></button>}
+                        </div>
                       </div>
-                      {bad && <p className="col-span-2 text-xs text-danger sm:col-span-5">قیمت فروش نباید از قیمت مصرف‌کننده بیشتر باشد.</p>}
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        <Field label="وزن (کیلو)"><Input inputMode="decimal" placeholder="مثلا ۲" aria-label="وزن به کیلوگرم" value={r.weight} onChange={(e) => patchRow(r.id, { weight: e.target.value })} dir="ltr" className="min-w-0 text-left" /></Field>
+                        <Field label="موجودی"><Input type="number" min={0} placeholder="تعداد" aria-label="موجودی" value={r.stock} onChange={(e) => patchRow(r.id, { stock: e.target.value })} dir="ltr" className="min-w-0 text-left" /></Field>
+                        <Field label="قیمت مصرف‌کننده" className="col-span-2 sm:col-span-1"><PriceInput aria-label="قیمت مصرف‌کننده" onFocus={(e) => e.target.select()} value={r.consumer ?? (w > 0 && cons > 0 ? String(toToman(cons)) : "")} onChange={(v) => patchRow(r.id, { consumer: v })} /></Field>
+                        <Field label="تخفیف (٪)"><Input inputMode="numeric" aria-label="تخفیف درصدی" value={rowDiscShown(r)} onChange={(e) => patchRow(r.id, { disc: e.target.value, sale: null })} onFocus={(e) => e.target.select()} dir="ltr" className="min-w-0 text-left" /></Field>
+                        <Field label="قیمت فروش" className="col-span-2"><PriceInput aria-label="قیمت فروش" onFocus={(e) => e.target.select()} className={bad ? "border-danger" : "font-bold text-ok"} value={r.sale ?? (w > 0 && sale > 0 ? String(toToman(sale)) : "")} onChange={(v) => patchRow(r.id, { sale: v, disc: null })} /></Field>
+                      </div>
+                      {bad && <p className="mt-2 text-xs text-danger">قیمت فروش نباید از قیمت مصرف‌کننده بیشتر باشد.</p>}
                     </div>
                   );
                 })}
               </div>
-              <Button type="button" size="sm" variant="secondary" icon={<Plus className="size-4" />} onClick={() => setRows((x) => [...x, { id: ++vSeq, weight: "", consumer: null, sale: null, stock: "", active: true }])}>افزودن ردیف</Button>
+              <Button type="button" size="sm" variant="secondary" icon={<Plus className="size-4" />} onClick={() => setRows((x) => [...x, { id: ++vSeq, weight: "", consumer: null, sale: null, disc: null, stock: "", active: true }])}>افزودن ردیف</Button>
               <p className="text-xs leading-6 text-muted">هر وزن یک محصول جداگانه با موجودی و فاکتور خودش است؛ در فروشگاه یک کارت با انتخاب وزن دیده می‌شود. ردیفی که «عدم نمایش» باشد برای مشتری دیده نمی‌شود و بعداً با دکمه‌ی چشم در لیست محصولات دوباره نمایش داده می‌شود.</p>
               {err.name && <p className="text-xs text-danger">{err.name}</p>}
             </div>

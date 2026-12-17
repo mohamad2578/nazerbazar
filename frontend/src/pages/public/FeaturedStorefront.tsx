@@ -19,6 +19,7 @@ type Bundle = {
 };
 
 /** نام پایه‌ی گروه وزن‌ها: نام محصول بدون برچسب وزن («مرغ منجمد ۲ کیلویی» ← «مرغ منجمد») */
+const kgOf = (p: Product) => Number(p.weight_kg) || parseFloat((p.variant_label ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0;
 const baseName = (p: Product) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
 
 const listPrice = (p: Product) => Math.max(p.old_price ?? 0, p.price);
@@ -57,7 +58,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
     }
     return order.map((o) => {
       if (typeof o !== "string") return { p: o, variants: [o] };
-      const vs = map.get(o)!.sort((a, b) => Number(a.weight_kg ?? 0) - Number(b.weight_kg ?? 0));
+      const vs = map.get(o)!.sort((a, b) => kgOf(a) - kgOf(b));
       return { p: vs.find((v) => !v.sold_out && v.is_available) ?? vs[0], variants: vs };
     });
   }, [items]);

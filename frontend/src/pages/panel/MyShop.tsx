@@ -131,7 +131,7 @@ export default function MyShop() {
                     )}
                     <div className="mr-auto flex gap-1">
                       <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)}>ویرایش</Button>
-                      {p.variant_group && p.price_per_kg ? <Button size="sm" variant="soft" icon={<Plus className="size-4" />} title="افزودن وزن دیگر به همین کالا" onClick={() => setAddTo(p)}>وزن دیگر</Button> : null}
+                      {featured && unitOf(user!) !== "purchasing" ? <Button size="sm" variant="soft" icon={<Plus className="size-4" />} title="افزودن وزن دیگر به همین کالا (یا تبدیل آن به کالای چندوزنی)" onClick={() => setAddTo(p)}>وزن دیگر</Button> : null}
                       <Button size="sm" variant="ghost" aria-label={p.is_active ? "پنهان کردن" : "نمایش"} title={p.is_active ? "پنهان کردن از فروشگاه" : "نمایش در فروشگاه"}
                         icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
                       <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
@@ -167,7 +167,12 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const cats = useQuery({ queryKey: ["shop-categories"], queryFn: () => api.get<Category[]>("/shop-categories/"), staleTime: 30_000 });
   // «وزن دیگر»: کالای جدید در همان گروه با همان نام پایه، قیمت هر کیلو و تخفیف
   const seed = addTo ?? null;
-  const seedBase = seed ? (seed.variant_label && seed.name.endsWith(seed.variant_label) ? seed.name.slice(0, -seed.variant_label.length).trim() : seed.name) : "";
+  const stripW = (n: string) => n.replace(/\s*[\d۰-۹.٫,]+\s*(کیلوگرم|کیلو|گرم)\s*(ی)?\s*$/, "").trim() || n;
+  const seedBase = seed ? (seed.variant_label && seed.name.endsWith(seed.variant_label) ? seed.name.slice(0, -seed.variant_label.length).trim() : seed.variant_group ? seed.name : stripW(seed.name)) : "";
+  // کالای قدیمی بدون گروه: با «وزن دیگر» خودش هم وارد گروه می‌شود؛ وزن فعلی‌اش را می‌پرسیم
+  const ungrouped = !!seed && !seed.variant_group;
+  const guessW = seed?.weight_kg ? String(Number(seed.weight_kg)) : ((seed?.name.match(/([\d۰-۹.٫]+)\s*(?:کیلوگرم|کیلو)/) ?? [])[1] ?? "");
+  const [origW, setOrigW] = useState(guessW);
   const [f, setF] = useState({
     name: product?.name ?? seedBase, description: product?.description ?? "", category: product?.category ?? seed?.category ?? "",
     price: product ? String(toToman(product.price)) : "", old_price: product?.old_price ? String(toToman(product.old_price)) : "",
@@ -213,6 +218,17 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
         // هر ردیف یک محصول مستقل (موجودی، فاکتور و سفارش خودش) با «گروه وزن» مشترک است
         const group = seed?.variant_group || newKey();
         let done = 0;
+        if (ungrouped) {
+          // کالای قدیمی را با وزن فعلی‌اش وارد گروه می‌کنیم (نام، قیمت و موجودی‌اش دست نمی‌خورد جز پسوند وزن)
+          const ow = kgNum(origW);
+          const olabel = `${num(ow)} کیلویی`;
+          const ofd = new FormData();
+          ofd.set("name", `${f.name.trim()} ${olabel}`);
+          ofd.set("variant_group", group);
+          ofd.set("variant_label", olabel);
+          setProg("گروه‌بندی کالای فعلی…");
+          await api.patch(`/shop-products/${seed!.id}/`, ofd);
+        }
         for (const r of validRows) {
           const label = `${num(kgNum(r.weight))} کیلویی`;
           const fd = new FormData();
@@ -280,7 +296,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
       open
       onClose={onClose}
       title={product ? "ویرایش محصول" : seed ? "افزودن وزن دیگر" : "محصول جدید فروشگاه"}
-      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (multi && weighted && !product && !isPur ? !validRows.length || badRows > 0 : ((!isPur && !weighted && !f.price) || saleTooHigh || (weighted && !isPur && !(saleRial > 0))))} onClick={() => m.mutate()}>{prog || (multi && weighted && !product && !isPur && validRows.length > 1 ? `ذخیره ${num(validRows.length)} وزن` : "ذخیره")}</Button>}
+      footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (multi && weighted && !product && !isPur ? !validRows.length || badRows > 0 || (ungrouped && !(kgNum(origW) > 0)) : ((!isPur && !weighted && !f.price) || saleTooHigh || (weighted && !isPur && !(saleRial > 0))))} onClick={() => m.mutate()}>{prog || (multi && weighted && !product && !isPur && validRows.length > 1 ? `ذخیره ${num(validRows.length)} وزن` : "ذخیره")}</Button>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="تصویر محصول" error={err.image} className="sm:col-span-2">
@@ -288,7 +304,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
             <ImageUpload value={product?.image} onChange={setImage} aspect="4/3" />
           </div>
         </Field>
-        <Field label="نام محصول" error={multi && !product ? undefined : err.name} hint={multi && !product && weighted ? "بدون وزن بنویسید؛ وزن هر ردیف خودکار به نام اضافه می‌شود (مثلا «مرغ منجمد ۲ کیلویی»)." : undefined} className="sm:col-span-2"><Input value={f.name} onChange={set("name")} disabled={!!seed} /></Field>
+        <Field label="نام محصول" error={multi && !product ? undefined : err.name} hint={multi && !product && weighted ? "بدون وزن بنویسید؛ وزن هر ردیف خودکار به نام اضافه می‌شود (مثلا «مرغ منجمد ۲ کیلویی»)." : undefined} className="sm:col-span-2"><Input value={f.name} onChange={set("name")} disabled={!!seed && !ungrouped} /></Field>
         {isPur ? (
           <p className="rounded-xl bg-surface-2 p-3 text-xs leading-6 text-muted sm:col-span-2">
             کالا بدون قیمت فروش ثبت می‌شود و تا وقتی واحد فروش «قیمت مصرف‌کننده» و «قیمت فروش» را تعیین نکرده برای مشتری نمایش داده نمی‌شود.
@@ -301,6 +317,12 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           )}
           {weighted && multi && !product && (
             <div className="space-y-3 rounded-xl border border-brand/40 bg-brand-soft/30 p-3 sm:col-span-2">
+              {ungrouped && (
+                <div className="rounded-lg bg-surface p-3 text-sm">
+                  <div className="mb-2 leading-6">«{seed!.name}» هنوز عضو گروه وزن‌ها نیست. با ذخیره، همین کالا (با قیمت و موجودی فعلی‌اش) با وزن زیر وارد گروه می‌شود و وزن‌های جدید کنارش می‌آیند.</div>
+                  <Field label="وزن کالای فعلی (کیلو)"><Input inputMode="decimal" value={origW} onChange={(e) => setOrigW(e.target.value)} dir="ltr" className="max-w-32 text-left" /></Field>
+                </div>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="قیمت هر کیلو (کمکی)" hint="اختیاری: اگر پر کنید قیمت مصرف‌کننده‌ی هر ردیف از روی وزنش خودکار پر می‌شود" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
                 <Field label="تخفیف (٪)" hint="قیمت فروش ردیف‌ها را از روی قیمت مصرف‌کننده خودکار پر می‌کند"><Input inputMode="numeric" value={disc} onChange={(e) => setDisc(e.target.value)} dir="ltr" className="text-left" /></Field>

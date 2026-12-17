@@ -23,13 +23,13 @@ class Slide(TimeStamped):
         return self.title
 
     def save(self, *args, **kwargs):
-        # تصویر بزرگ و JPEG سرعت صفحه اصلی را می‌گیرد: هنگام آپلود به WebP و حداکثر ۱۴۰۰ پیکسل عرض تبدیل می‌شود
+        # تصویر بزرگ و JPEG سرعت صفحه اصلی را می‌گیرد: هنگام آپلود به WebP و حداکثر ۱۶۰۰ پیکسل عرض تبدیل می‌شود
         if self.image and not getattr(self.image, "_committed", True):
             self.image = optimize_image(self.image)
         super().save(*args, **kwargs)
 
 
-def optimize_image(f, max_side: int = 1400, quality: int = 80):
+def optimize_image(f, max_side: int = 1600, quality: int = 80):
     """فایل تصویر آپلودشده را کوچک و WebP می‌کند؛ اگر خوانده نشد همان فایل اصلی برمی‌گردد."""
     import os
     from io import BytesIO

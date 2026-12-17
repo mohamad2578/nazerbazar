@@ -44,9 +44,6 @@ export default function HeroSlider() {
   if (q.isLoading) return <div className="aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full skeleton rounded-2xl sm:aspect-[21/9]" />;
   if (!total) return null;
 
-  const s = slides[index];
-  const isExternal = /^https?:\/\//.test(s.link_url);
-
   return (
     <div
       className="group relative select-none overflow-hidden rounded-2xl border border-line bg-ink"
@@ -71,22 +68,23 @@ export default function HeroSlider() {
       <div className="relative aspect-[16/10] max-h-[22rem] min-h-[13rem] w-full sm:aspect-[21/9]">
         {slides.map((slide, i) => (
           <div key={slide.id} className={cx("absolute inset-0 transition-opacity duration-700", i === index ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0")} aria-hidden={i !== index} inert={i !== index}>
-            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="size-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
+            {/* هر نسبت/اندازه‌ای از تصویر کامل و بدون کشیدگی دیده می‌شود؛ فضای خالی با نسخهٔ محوشدهٔ خود تصویر پر می‌شود */}
+            <img src={slide.image} alt="" aria-hidden loading="lazy" decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-80 blur-2xl" onError={(e) => (e.currentTarget.style.display = "none")} />
+            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onError={(e) => (e.currentTarget.style.display = "none")} />
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />
+            {slide.link_url && (/^https?:\/\//.test(slide.link_url) ? (
+              <a href={slide.link_url} target="_blank" rel="noreferrer" aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
+            ) : (
+              <Link to={slide.link_url} aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
+            ))}
             <div className="absolute inset-0 z-20 flex max-w-xl flex-col justify-end p-5 text-white sm:justify-center sm:p-10">
               <h2 className="text-balance text-xl font-extrabold leading-snug sm:text-3xl">{slide.title}</h2>
               {slide.subtitle && <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/85 sm:text-sm">{slide.subtitle}</p>}
               {slide.link_url && (
                 <div className="mt-4">
-                  {isExternal ? (
-                    <a href={slide.link_url} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-bold text-accent-ink transition-colors hover:bg-[#ffc233]">
-                      {slide.link_label || "مشاهده"} <ArrowLeft className="size-4" />
-                    </a>
-                  ) : (
-                    <Link to={slide.link_url} className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-bold text-accent-ink transition-colors hover:bg-[#ffc233]">
-                      {slide.link_label || "مشاهده"} <ArrowLeft className="size-4" />
-                    </Link>
-                  )}
+                  <span className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-bold text-accent-ink transition-colors group-hover:bg-[#ffc233]">
+                    {slide.link_label || "مشاهده"} <ArrowLeft className="size-4" />
+                  </span>
                 </div>
               )}
             </div>

@@ -28,7 +28,7 @@ export default function Slides() {
           {rows.map((s) => (
             <Card key={s.id} className="overflow-hidden">
               <div className="relative aspect-[21/9] bg-surface-2">
-                {s.image && <img src={s.image} alt="" className="size-full object-cover" />}
+                {s.image && <img src={s.image} alt="" className="size-full object-contain" />}
                 <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-xs text-white"><GripVertical className="size-3" /> ترتیب {s.order}</span>
               </div>
               <div className="p-4">
@@ -80,7 +80,7 @@ function SlideForm({ slide, onClose }: { slide: SlideT | null; onClose: () => vo
       <div className="space-y-4">
         <Field label="تصویر" error={err.image} hint="نسبت پیشنهادی تصویر: ۲۱ به ۹ (عریض)">
           <label className="flex aspect-[21/9] cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-line bg-surface-2">
-            {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <span className="flex flex-col items-center gap-1 text-sm text-muted"><ImagePlus className="size-6" /> انتخاب تصویر</span>}
+            {preview ? <img src={preview} alt="" className="size-full object-contain" /> : <span className="flex flex-col items-center gap-1 text-sm text-muted"><ImagePlus className="size-6" /> انتخاب تصویر</span>}
             <input type="file" accept="image/*" className="hidden" onChange={(e) => {
               const fl = e.target.files?.[0];
               if (fl) { setFile(fl); setPreview(URL.createObjectURL(fl)); }

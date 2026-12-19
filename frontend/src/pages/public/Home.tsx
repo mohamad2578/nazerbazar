@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BadgePercent, ChevronLeft, ClipboardList, Flame, PackageCheck, Search, Store as StoreIcon, Truck, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { BadgePercent, ChevronLeft, ChevronRight, ClipboardList, Flame, PackageCheck, Search, Store as StoreIcon, Truck, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import HeroSlider from "../../components/HeroSlider";
 import ProductCard, { type PublicProduct } from "../../components/ProductCard";
@@ -202,6 +202,27 @@ function FeaturedStrip() {
     staleTime: 120_000,
     queryFn: () => api.get<StripProduct[]>(`/public/stores/${id}/shop/`, { ordering: "recent", limit: 60 }),
   });
+  const rail = useRef<HTMLUListElement>(null);
+  const paused = useRef(false);
+  // حرکت خودکار: هر ۳ ثانیه یک کارت به جلو؛ با لمس/ماوس متوقف می‌شود و در آخر به اول برمی‌گردد
+  useEffect(() => {
+    if (!q.data || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setInterval(() => {
+      const el = rail.current;
+      if (!el || paused.current || el.scrollWidth <= el.clientWidth + 8) return;
+      const step = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 160;
+      const dir = getComputedStyle(el).direction === "rtl" ? -1 : 1;
+      const atEnd = Math.abs(el.scrollLeft) + el.clientWidth >= el.scrollWidth - 6;
+      el.scrollTo({ left: atEnd ? 0 : el.scrollLeft + dir * (step + 10), behavior: "smooth" });
+    }, 3000);
+    return () => clearInterval(t);
+  }, [q.data]);
+  const nudge = (d: 1 | -1) => {
+    const el = rail.current;
+    if (!el) return;
+    const rtl = getComputedStyle(el).direction === "rtl" ? -1 : 1;
+    el.scrollBy({ left: d * rtl * el.clientWidth * 0.7, behavior: "smooth" });
+  };
   if (!id || !q.data) return null;
   const seen = new Set<string>();
   const groups = new Map<string, number>();
@@ -226,16 +247,19 @@ function FeaturedStrip() {
             <h2 className="flex items-center gap-2 text-base font-extrabold text-brand-ink"><Flame className="size-5 text-accent" />تازه‌ترین کالاهای فروشگاه ویژه</h2>
             <Link to={to} className="text-sm font-bold text-accent">مشاهده همه</Link>
           </div>
-          <ul className="flex snap-x gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="group/rail relative" onMouseEnter={() => (paused.current = true)} onMouseLeave={() => (paused.current = false)} onTouchStart={() => (paused.current = true)} onTouchEnd={() => setTimeout(() => (paused.current = false), 4000)}>
+          <button type="button" aria-label="قبلی" onClick={() => nudge(-1)} className="absolute right-1 top-1/3 z-10 hidden size-10 -translate-y-1/2 place-items-center rounded-full bg-surface text-brand shadow-lg transition-opacity hover:bg-brand-soft md:grid md:opacity-0 md:group-hover/rail:opacity-100"><ChevronRight className="size-5" /></button>
+          <button type="button" aria-label="بعدی" onClick={() => nudge(1)} className="absolute left-1 top-1/3 z-10 hidden size-10 -translate-y-1/2 place-items-center rounded-full bg-surface text-brand shadow-lg transition-opacity hover:bg-brand-soft md:grid md:opacity-0 md:group-hover/rail:opacity-100"><ChevronLeft className="size-5" /></button>
+          <ul ref={rail} className="flex snap-x gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {items.map((p) => {
               const multi = p.variant_group ? (groups.get(p.variant_group) ?? 1) > 1 : false;
               const pct = p.discount_percent ?? 0;
               const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
               return (
-                <li key={p.id} className="w-40 shrink-0 snap-start sm:w-44">
+                <li key={p.id} className="w-44 shrink-0 snap-start sm:w-52">
                   <Link to={to} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
-                    <span className="grid aspect-square place-items-center bg-surface-2">
-                      {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="size-full object-contain" /> : <Flame className="size-8 text-muted/40" />}
+                    <span className="relative grid h-44 place-items-center bg-surface-2 sm:h-52">
+                      {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-cover" /> : <Flame className="size-8 text-muted/40" />}
                     </span>
                     <span className="flex flex-1 flex-col gap-1.5 p-2.5">
                       <span className="line-clamp-2 min-h-10 text-[13px] font-bold leading-5">{p.name}</span>
@@ -250,7 +274,7 @@ function FeaturedStrip() {
               );
             })}
             <li className="w-36 shrink-0 snap-start">
-              <Link to={to} className="grid h-full min-h-56 place-items-center rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
+              <Link to={to} className="grid h-full min-h-72 place-items-center rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
                 <span className="flex flex-col items-center gap-2 text-sm font-extrabold text-brand">
                   <span className="grid size-12 place-items-center rounded-full bg-brand-soft"><ChevronLeft className="size-6" /></span>
                   مشاهده همه
@@ -258,6 +282,7 @@ function FeaturedStrip() {
               </Link>
             </li>
           </ul>
+          </div>
         </div>
       </div>
     </section>

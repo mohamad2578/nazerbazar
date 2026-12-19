@@ -258,8 +258,8 @@ function FeaturedStrip() {
               return (
                 <li key={p.id} className="w-40 shrink-0 snap-start sm:w-44">
                   <Link to={to} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
-                    <span className="relative grid h-32 place-items-center bg-surface-2 sm:h-36">
-                      {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-cover" /> : <Flame className="size-8 text-muted/40" />}
+                    <span className="relative grid h-36 place-items-center bg-white sm:h-40">
+                      {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-contain p-2" /> : <Flame className="size-8 text-muted/40" />}
                     </span>
                     <span className="flex flex-1 flex-col gap-1.5 p-2.5">
                       <span className="line-clamp-2 min-h-10 text-[13px] font-bold leading-5">{p.name}</span>

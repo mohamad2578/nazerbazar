@@ -119,6 +119,16 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
     found = {p.pk: p for p in products}
     if set(need) - set(found):
         raise ValidationError({"items": "برخی کالاها دیگر موجود نیستند؛ سبد خرید را به‌روز کنید."})
+    # کالای اصلی انبار (مثلا برنج به کیلو) که بستهٔ فروش دارد مستقیم فروخته نمی‌شود؛ بستهٔ فروش از موجودی آن کم می‌کند
+    if ShopProduct.objects.filter(pk__in=need, pack_products__isnull=False).exists():
+        raise ValidationError({"items": "برخی کالاها دیگر موجود نیستند؛ سبد خرید را به‌روز کنید."})
+    owner_map = {o.pk: o for o in ShopProduct.objects.select_for_update().filter(pk__in={p.base_product_id for p in found.values() if p.base_product_id})}
+
+    def owner_of(p):
+        return owner_map[p.base_product_id] if p.base_product_id else p
+
+    def factor_of(p):
+        return max(1, p.base_qty) if p.base_product_id else 1
 
     # ── موجودی و سقف خرید هر کاربر ──
     bought = dict(
@@ -126,11 +136,16 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         .exclude(order__status=Order.Status.CANCELED)
         .values_list("product").annotate(n=Sum("quantity"))
     )
+    used: dict[int, int] = {}
     for pid, qty in need.items():
         p = found[pid]
-        if p.stock is not None and p.stock < qty:
-            raise ValidationError({"items": f"«{p.name}» ناموجود است." if p.stock <= 0 else
-                                   f"از «{p.name}» بیش از {p.stock} عدد موجود نیست."})
+        owner, fac = owner_of(p), factor_of(p)
+        if owner.stock is not None:
+            avail = owner.stock // fac
+            used[owner.pk] = used.get(owner.pk, 0) + qty * fac
+            if avail < qty or used[owner.pk] > owner.stock:
+                raise ValidationError({"items": f"«{p.name}» ناموجود است." if avail <= 0 else
+                                       f"از «{p.name}» بیش از {avail} عدد موجود نیست."})
         if p.per_user_limit is not None:
             left = max(0, p.per_user_limit - (bought.get(pid) or 0))
             if qty > left:
@@ -194,7 +209,7 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
     for pid, qty in singles.items():
         p = found[pid]
         OrderItem.objects.create(order=order, product=p, name=p.name, unit_display=p.get_unit_display(),
-                                 price=p.price, list_price=max(p.old_price or 0, p.price), cost_price=p.cost_price,
+                                 price=p.price, list_price=max(p.old_price or 0, p.price), cost_price=owner_of(p).cost_price * factor_of(p),
                                  quantity=qty)
         gross += p.price * qty
     for bid, bq in bundle_qty.items():
@@ -203,7 +218,7 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         for it in b.items.all():
             p = found[it.product_id]
             OrderItem.objects.create(order=order, product=p, name=p.name, unit_display=p.get_unit_display(),
-                                     price=p.price, list_price=max(p.old_price or 0, p.price), cost_price=p.cost_price,
+                                     price=p.price, list_price=max(p.old_price or 0, p.price), cost_price=owner_of(p).cost_price * factor_of(p),
                                      bundle_name=b.title, quantity=it.quantity * bq)
             unit_sum += p.price * it.quantity
         gross += unit_sum * bq
@@ -230,8 +245,9 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
 
     for pid, qty in need.items():
         p = found[pid]
-        if p.stock is not None:
-            inventory.record(p.pk, -qty, inventory.Kind.SALE, ref=order.code, note=f"سفارش {order.code}")
+        owner = owner_of(p)
+        if owner.stock is not None:
+            inventory.record(owner.pk, -qty * factor_of(p), inventory.Kind.SALE, ref=order.code, note=f"سفارش {order.code}")
     OrderEvent.objects.create(order=order, status=order.status, actor=customer, note="سفارش ثبت شد.")
 
     # ── پرداخت ──
@@ -307,13 +323,16 @@ def _restore_stock(order: Order) -> None:
     left: dict[int, int] = {}
     for pid, kind, qty in rows:
         left[pid] = left.get(pid, 0) + (-qty if kind == K.SALE else -qty)
-    for it in order.items.select_related("product"):
+    for it in order.items.select_related("product", "product__base_product"):
         p = it.product
-        give = min(it.quantity, left.get(p.pk, 0)) if p else 0
+        if not p:
+            continue
+        owner, fac = p.stock_owner, p.stock_factor          # بستهٔ فروش: موجودی به کالای اصلی برمی‌گردد (تعداد × واحد هر بسته)
+        give = min(it.quantity * fac, left.get(owner.pk, 0))
         if give > 0:
-            left[p.pk] -= give
-            inventory.record(p.pk, give, inventory.Kind.SALE_CANCEL, ref=order.code,
-                             unit_cost=it.cost_price or None, note=f"لغو سفارش {order.code}")
+            left[owner.pk] -= give
+            inventory.record(owner.pk, give, inventory.Kind.SALE_CANCEL, ref=order.code,
+                             unit_cost=(it.cost_price // fac) or None, note=f"لغو سفارش {order.code}")
 
 
 def _refund(order: Order, note: str) -> None:

@@ -53,7 +53,7 @@ def build(order: Order, user, kind: str) -> dict:
                 "name": it.name, "quantity": it.quantity, "unit_display": it.unit_display,
                 "sku": it.product.sku if it.product else "", "shelf": it.product.shelf if it.product else "",
                 "brand": it.product.brand if it.product else "", "bundle_name": it.bundle_name,
-                "stock": it.product.stock if it.product else None, **{k: v for k, v in (_lots(it.product) if it.product else {}).items()
+                "stock": it.product.available_units if it.product else None, **{k: v for k, v in (_lots(it.product.stock_owner) if it.product else {}).items()
                                                                         if k in ("expiry_date", "batch_no")},
             } for it in items],
             "total_qty": sum(it.quantity for it in items),

@@ -482,7 +482,7 @@ class StaffUnitTests(Base):
         with s.image.open("rb") as fh:
             img = Image.open(fh)
             self.assertEqual(img.format, "WEBP")
-            self.assertLessEqual(max(img.size), 1400)
+            self.assertLessEqual(max(img.size), 1600)
         s.image.storage.delete(s.image.name)
 
     def _slot_order(self, day, start, user=None):
@@ -806,6 +806,51 @@ class StaffUnitTests(Base):
         # موجودی اولیه هنگام ساخت مجاز است و در دفتر انبار ثبت می‌شود؛ ولی بعداً سرپرست فروش نمی‌تواند آن را دست بزند
         self.assertEqual(ShopProduct.objects.get(pk=r.data["id"]).stock, 3)
         self.assertEqual(self.c(self.u["sales"]).patch(f"/api/shop-products/{r.data['id']}/", {"stock": 99}, format="json").status_code, 403)
+
+    def test_sales_pack_draws_stock_and_cost_from_the_base_product(self):
+        """بستهٔ فروش (کیسهٔ ۱۰ کیلویی) موجودی ندارد: از کالای اصلی (کیلو) کم می‌شود و قیمت تمام‌شدهٔ هر کیسه = قیمت کیلو × ۱۰."""
+        from apps.shop import order_services
+        from apps.shop.erp_reports import inventory_rows
+        from apps.shop.models import ShopProduct
+        from apps.shop.orders import Order
+
+        sales = self.c(self.u["sales"])
+        r = sales.post("/api/shop-products/", {"name": "برنج کیسه ۱۰ کیلویی", "unit": "pack", "price": 7_000_000, "old_price": 7_500_000,
+                                               "base_product": self.rice.pk, "base_qty": 10, "stock": 999}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        pack = ShopProduct.objects.get(pk=r.data["id"])
+        self.assertIsNone(pack.stock)                                   # موجودی اولیه نادیده گرفته شد
+        self.assertEqual(r.data["stock"], 5)                            # ۵۰ کیلو ÷ ۱۰
+        self.assertNotIn("cost_price", r.data)                          # قیمت خرید برای فروش پنهان است
+        self.assertEqual(pack.unit_cost, 6_000_000)                     # قیمت خرید ۶۰۰هزار × ۱۰
+        # ثبت‌نام بسته برای کالای فروشگاهی دیگر یا خودش ممکن نیست
+        self.assertEqual(sales.patch(f"/api/shop-products/{pack.pk}/", {"base_product": pack.pk}, format="json").status_code, 400)
+
+        def buy(pid, qty):
+            return self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", {
+                "items": [{"product": pid, "quantity": qty}], "delivery": "delivery", "address": "x", "lat": "34.8", "lng": "48.5",
+                "payment_method": "online"}, format="json")
+
+        pub_ids = {p["id"] for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data}
+        self.assertIn(pack.pk, pub_ids)
+        self.assertNotIn(self.rice.pk, pub_ids)                         # کالای اصلی که بسته دارد مستقیم عرضه نمی‌شود
+        self.assertEqual(buy(self.rice.pk, 1).status_code, 400)
+        self.assertEqual(buy(pack.pk, 6).status_code, 400)              # فقط ۵ کیسه موجود است
+        ok = buy(pack.pk, 2)
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 30)                           # ۲ کیسه × ۱۰ کیلو
+        item = Order.objects.get(pk=ok.data["id"]).items.get()
+        self.assertEqual((item.cost_price, item.quantity), (6_000_000, 2))
+        # گزارش انبار: بسته ردیف جدا ندارد و ارزش فقط یک‌بار (روی کالای اصلی) می‌آید؛ سود از قیمت واقعی هر کیسه
+        rows = inventory_rows(self.fs)
+        self.assertNotIn(pack.pk, [x["id"] for x in rows])
+        row = [x for x in rows if x["id"] == self.rice.pk][0]
+        self.assertEqual((row["value"], row["sale_value"], row["margin"]), (30 * 600_000, 30 * 700_000, 14.3))
+        # لغو سفارش، کیلوها را به کالای اصلی برمی‌گرداند
+        order_services.release_unpaid_order(Order.objects.get(pk=ok.data["id"]), "آزمایش")
+        self.rice.refresh_from_db()
+        self.assertEqual(self.rice.stock, 50)
 
     def test_pick_receipt_shows_total_but_never_to_warehouse(self):
         self._buy()

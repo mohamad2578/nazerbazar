@@ -125,7 +125,8 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         StockMovement.objects.filter(store=store, kind=StockMovement.Kind.SALE, created_at__gte=since)
         .values_list("product").annotate(n=Sum("qty"))
     )
-    qs = ShopProduct.objects.filter(store=store, archived_at__isnull=True).order_by("name")
+    # بستهٔ فروش موجودی خودش را ندارد (از کالای اصلی کم می‌شود)؛ در فهرست انبار و ارزش‌گذاری نمی‌آید تا دوبار شمرده نشود
+    qs = ShopProduct.objects.filter(store=store, archived_at__isnull=True, base_product__isnull=True).prefetch_related("pack_products").order_by("name")
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(sku__icontains=q) | Q(brand__icontains=q))
     rows = []
@@ -134,12 +135,20 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         if status and st != status:
             continue
         stock = p.stock or 0
+        # کالای اصلی با بستهٔ فروش: قیمت هر واحد انبار از ارزان‌ترین بستهٔ فعال می‌آید (قیمت بسته ÷ واحد هر بسته)
+        sp, op = p.price, p.old_price
+        packs = [k for k in p.pack_products.all() if k.is_active and k.archived_at is None and k.price]
+        if packs:
+            best = min(packs, key=lambda k: k.price / max(1, k.base_qty))
+            sp = round(best.price / max(1, best.base_qty))
+            op = round(best.old_price / max(1, best.base_qty)) if best.old_price else None
         rows.append({
             "id": p.pk, "name": p.name, "brand": p.brand, "sku": p.sku, "shelf": p.shelf, "image": p.image.url if p.image else None,
             "unit_display": p.get_unit_display(), "stock": p.stock, "min_stock": p.min_stock, "cost_price": p.cost_price,
-            "price": p.price, "old_price": p.old_price, "is_active": p.is_active, "value": stock * p.cost_price, "sale_value": stock * p.price, "status": st,
+            "price": sp, "old_price": op, "is_active": p.is_active or bool(packs), "value": stock * p.cost_price, "sale_value": stock * sp, "status": st,
+            "pack_count": len(packs),
             "sold_30d": abs(sold.get(p.pk, 0)),
-            "margin": round((p.price - p.cost_price) / p.price * 100, 1) if p.price and p.cost_price else None,
+            "margin": round((sp - p.cost_price) / sp * 100, 1) if sp and p.cost_price else None,
         })
     return rows
 

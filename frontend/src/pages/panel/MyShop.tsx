@@ -17,6 +17,7 @@ export type ShopProductT = {
   status: string; status_display: string; review_note: string;
   stock?: number | null; per_user_limit?: number | null; sold_out?: boolean; price_per_kg?: number | null; weight_kg?: string | null;
   variant_group?: string; variant_label?: string;
+  base_product?: number | null; base_qty?: number; base_product_name?: string;
 };
 type Category = { id: number; name: string; is_global?: boolean; product_count?: number | null };
 
@@ -103,7 +104,7 @@ export default function MyShop() {
             const p = g[0];
             const soldOut = !p.is_available || (featured && p.sold_out);
             const dim = !p.is_active || soldOut;
-            const wnote = p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg), 3)} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`;
+            const wnote = p.base_product ? `از موجودی «${p.base_product_name}» (${num(p.base_qty)} واحد)` : p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg), 3)} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`;
             return (
               <Card key={p.id} className="flex min-w-0 items-stretch gap-3 p-3">
                 <div className={cx("relative size-20 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-24", dim && "opacity-60")}>
@@ -277,6 +278,11 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
     order: String(product?.order ?? 0),
   });
   const [image, setImage] = useState<File | null | undefined>(undefined);
+  // «بستهٔ فروش»: موجودی از کالای اصلی انبار (مثلا برنج به کیلو) کم می‌شود؛ هر عدد = چند واحد انبار
+  const [baseId, setBaseId] = useState(String(product?.base_product ?? seed?.base_product ?? ""));
+  const [baseQty, setBaseQty] = useState(String(product?.base_qty && product.base_product ? product.base_qty : seed?.base_qty && seed.base_product ? seed.base_qty : "10"));
+  const bases = useQuery({ queryKey: ["shop-bases"], enabled: featured && !isPur, queryFn: () => api.get<Page<ShopProductT>>("/shop-products/", { page_size: 200 }) });
+  const baseOpts = (bases.data?.results ?? []).filter((x) => !x.base_product && x.id !== product?.id && x.id !== seed?.id);
   // کالای وزنی: قیمت هر کیلو × وزن بسته = قیمت مصرف‌کننده؛ قیمت فروش = همان با درصد تخفیف دلخواه
   const hadWeight = !!product?.price_per_kg && !!product?.weight_kg;
   // چند وزن همزمان (فقط در ساخت کالای تازه یا افزودن وزن به گروه): هر وزن یک ردیف با موجودی و نمایش/عدم نمایش خودش
@@ -307,9 +313,10 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const rowSale = (r: VRow) => (r.sale != null ? toRial(r.sale || "0") : Math.round((rowPrice(r) * (1 - rowDisc(r) / 100)) / 10) * 10);
   // درصد تخفیف نمایشی: اگر قیمت فروش دستی است از روی دو قیمت حساب می‌شود
   const rowDiscShown = (r: VRow) => (r.sale != null ? (rowPrice(r) > 0 ? String(Math.max(0, Math.round((1 - rowSale(r) / rowPrice(r)) * 100))) : "0") : r.disc ?? String(dPctIn));
-  const rowOk = (r: VRow) => kgNum(r.weight) > 0 && rowPrice(r) > 0 && rowSale(r) > 0 && rowSale(r) <= rowPrice(r);
+  const rowOk = (r: VRow) => kgNum(r.weight) > 0 && (!baseId || Number.isInteger(kgNum(r.weight))) && rowPrice(r) > 0 && rowSale(r) > 0 && rowSale(r) <= rowPrice(r);
   const validRows = rows.filter(rowOk);
   const badRows = rows.filter((r) => kgNum(r.weight) > 0 && !rowOk(r)).length;
+  const baseQtyN = Math.floor(Number(toEn(baseQty)) || 0);
   const m = useMutation({
     mutationFn: async () => {
       if (multi && weighted && !product && !isPur) {
@@ -343,7 +350,8 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           fd.set("is_active", String(r.active));
           if (f.category) fd.set("category", String(f.category));
           if (featured) {
-            fd.set("stock", r.stock);
+            if (baseId) { fd.set("base_product", baseId); fd.set("base_qty", String(Math.round(kgNum(r.weight)))); }
+            else fd.set("stock", r.stock);
             fd.set("per_user_limit", f.per_user_limit);
             fd.set("order", f.order || "0");
           }
@@ -381,6 +389,10 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
         fd.set("per_user_limit", f.per_user_limit);
         if (!isPur) fd.set("order", f.order || "0");
       }
+      if (featured && !isPur) {
+        if (baseId) { fd.set("base_product", baseId); fd.set("base_qty", String(Math.max(1, baseQtyN))); fd.delete("stock"); }
+        else if (product?.base_product) fd.set("base_product", "");
+      }
       if (image !== undefined) fd.set("image", image ?? "");
       // کالای عضو گروه وزن: با عوض شدن وزن، برچسب و پسوند نام هم هم‌تراز شود (اعشار حفظ می‌شود)
       if (product?.variant_group && weighted && wNum > 0) {
@@ -416,6 +428,19 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
             قیمت خرید را هنگام ثبت فاکتور خرید وارد کنید.
           </p>
         ) : (<>
+          {featured && (baseOpts.length > 0 || baseId) && (
+            <div className="rounded-xl border border-line p-3 sm:col-span-2">
+              <Field label="موجودی این کالا از کدام کالای انبار کم شود؟ (اختیاری)" hint="برای کیسه یا بسته‌ای که از کالای کیلویی انبار فروخته می‌شود (مثلا کیسه ۱۰ کیلویی از «برنج» به کیلو). خالی = موجودی خودش را دارد.">
+                <Select value={baseId} onChange={(e) => setBaseId(e.target.value)}>
+                  <option value="">— موجودی خودش —</option>
+                  {baseOpts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </Select>
+              </Field>
+              {baseId && (multi && weighted && !product
+                ? <p className="mt-2 text-xs leading-6 text-brand">وزن هر ردیف (باید عدد صحیح باشد) همان تعداد واحد انبار است: ردیف ۱۰ کیلویی با هر فروش ۱۰ واحد از انبار کم می‌کند. موجودی و قیمت خرید خودکار از کالای اصلی می‌آید.</p>
+                : <Field label="واحد انبار در هر عدد" hint="مثلا ۱۰ یعنی هر کیسه ۱۰ کیلو از انبار کم می‌کند" error={err.base_qty} className="mt-2 max-w-48"><Input type="number" min={1} value={baseQty} onChange={(e) => setBaseQty(e.target.value)} dir="ltr" className="text-left" /></Field>)}
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-4" checked={weighted} onChange={(e) => { setWeighted(e.target.checked); if (e.target.checked && f.unit === "piece") setF({ ...f, unit: "kg" }); }} /> کالای وزنی است (برنج، شکر، حبوبات…): قیمت از روی قیمت هر کیلو حساب شود</label>
           {weighted && !product && !seed && (
             <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-4" checked={multi} onChange={(e) => setMulti(e.target.checked)} /> این کالا چند وزن مختلف دارد (مثلا ۱، ۲ و ۳ کیلویی): همه را یک‌جا ثبت کن</label>
@@ -451,7 +476,9 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
                       </div>
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                         <Field label="وزن (کیلو)"><Input inputMode="decimal" placeholder="مثلا ۲" aria-label="وزن به کیلوگرم" value={r.weight} onChange={(e) => patchRow(r.id, { weight: e.target.value })} dir="ltr" className="min-w-0 text-left" /></Field>
-                        <Field label="موجودی"><Input type="number" min={0} placeholder="تعداد" aria-label="موجودی" value={r.stock} onChange={(e) => patchRow(r.id, { stock: e.target.value })} dir="ltr" className="min-w-0 text-left" /></Field>
+                        {baseId
+                          ? <Field label="از انبار کم می‌کند"><div className="flex h-11 items-center rounded-xl bg-surface-2 px-3 text-sm tabular">{w > 0 ? `${num(w)} واحد` : "—"}{w > 0 && !Number.isInteger(w) && <span className="mr-2 text-xs text-danger">عدد صحیح</span>}</div></Field>
+                          : <Field label="موجودی"><Input type="number" min={0} placeholder="تعداد" aria-label="موجودی" value={r.stock} onChange={(e) => patchRow(r.id, { stock: e.target.value })} dir="ltr" className="min-w-0 text-left" /></Field>}
                         <Field label="قیمت مصرف‌کننده" className="col-span-2 sm:col-span-1"><PriceInput aria-label="قیمت مصرف‌کننده" onFocus={(e) => e.target.select()} value={r.consumer ?? (w > 0 && cons > 0 ? String(toToman(cons)) : "")} onChange={(v) => patchRow(r.id, { consumer: v })} /></Field>
                         <Field label="تخفیف (٪)"><Input inputMode="numeric" aria-label="تخفیف درصدی" value={rowDiscShown(r)} onChange={(e) => patchRow(r.id, { disc: e.target.value, sale: null })} onFocus={(e) => e.target.select()} dir="ltr" className="min-w-0 text-left" /></Field>
                         <Field label="قیمت فروش" className="col-span-2"><PriceInput aria-label="قیمت فروش" onFocus={(e) => e.target.select()} className={bad ? "border-danger" : "font-bold text-ok"} value={r.sale ?? (w > 0 && sale > 0 ? String(toToman(sale)) : "")} onChange={(v) => patchRow(r.id, { sale: v, disc: null })} /></Field>
@@ -505,7 +532,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
               {product ? <>موجودی فعلی: <b className="text-text">{product.stock == null ? "نامحدود" : num(product.stock)}</b>. </> : null}
               موجودی با «ثبت خرید» زیاد می‌شود و انبار آن را تنظیم می‌کند؛ اینجا وارد نمی‌شود.
             </p>
-          ) : !isSales && !(multi && !product) && (
+          ) : !isSales && !(multi && !product) && !baseId && (
             <Field label="موجودی انبار" hint="خالی = نامحدود. به مشتری نمایش داده نمی‌شود؛ با تمام شدن، خرید بسته می‌شود." error={err.stock}>
               <Input type="number" min={0} value={f.stock} onChange={set("stock")} dir="ltr" className="text-left" />
             </Field>

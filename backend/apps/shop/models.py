@@ -95,6 +95,11 @@ class ShopProduct(TimeStamped):
     # این دو فیلد فقط برای نمایش در ویترین است (یک کارت با انتخاب وزن). گروه خالی = محصول تکی.
     variant_group = models.CharField("گروه وزن‌ها", max_length=40, blank=True, db_index=True)
     variant_label = models.CharField("برچسب وزن", max_length=40, blank=True)
+    # «بستهٔ فروش»: کالایی که موجودی ندارد و از موجودی «کالای اصلی» (مثلا برنج به کیلو) کم می‌شود؛ هر عدد = base_qty واحد انبار.
+    # خرید و انبار به کیلو، فروش به کیسهٔ ۱۰ کیلویی: قیمت تمام‌شدهٔ هر کیسه = قیمت تمام‌شدهٔ کیلو × base_qty
+    base_product = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="pack_products",
+                                     verbose_name="کالای اصلی انبار")
+    base_qty = models.PositiveIntegerField("واحد انبار در هر عدد", default=1)
     sku = models.CharField("کد کالا / بارکد", max_length=40, blank=True)
     min_stock = models.PositiveIntegerField("حد سفارش مجدد", default=0, help_text="با رسیدن موجودی به این عدد هشدار کمبود داده می‌شود")
     shelf = models.CharField("محل قفسه", max_length=40, blank=True)
@@ -123,8 +128,31 @@ class ShopProduct(TimeStamped):
         return f"{self.name} ({self.store.name})"
 
     @property
+    def stock_owner(self) -> "ShopProduct":
+        """کالایی که موجودی و قیمت تمام‌شدهٔ این کالا در آن نگه داشته می‌شود (خودش، یا کالای اصلی برای بستهٔ فروش)."""
+        return self.base_product if self.base_product_id else self
+
+    @property
+    def stock_factor(self) -> int:
+        return max(1, self.base_qty) if self.base_product_id else 1
+
+    @property
+    def available_units(self):
+        """تعداد قابل فروش (None = نامحدود). برای بستهٔ فروش: موجودی کالای اصلی ÷ واحد هر بسته، رو به پایین."""
+        owner = self.stock_owner
+        if owner.stock is None:
+            return None
+        return owner.stock // self.stock_factor
+
+    @property
+    def unit_cost(self) -> int:
+        """قیمت تمام‌شدهٔ هر عدد قابل فروش (ریال)."""
+        return self.stock_owner.cost_price * self.stock_factor
+
+    @property
     def sold_out(self) -> bool:
-        return self.stock is not None and self.stock <= 0
+        av = self.available_units
+        return av is not None and av <= 0
 
     @property
     def is_public(self) -> bool:

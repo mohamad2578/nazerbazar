@@ -71,6 +71,7 @@ class ShopProductSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     union_name = serializers.CharField(source="store.union.name", read_only=True, default="")
     sold_out = serializers.BooleanField(read_only=True)
+    base_product_name = serializers.CharField(source="base_product.name", read_only=True, default="")
 
     class Meta:
         model = ShopProduct
@@ -80,13 +81,17 @@ class ShopProductSerializer(serializers.ModelSerializer):
             "is_available", "is_active", "order", "created_at",
             "status", "status_display", "reviewed_at", "review_note", "is_special",
             "stock", "per_user_limit", "sold_out", "sku", "min_stock", "shelf", "cost_price", "price_per_kg", "weight_kg",
-            "variant_group", "variant_label",
+            "variant_group", "variant_label", "base_product", "base_qty", "base_product_name",
         ]
         # قیمت تمام‌شده فقط از فاکتور خرید به‌روز می‌شود
         read_only_fields = ["store", "status", "reviewed_at", "review_note", "cost_price"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        if instance.base_product_id:
+            # بستهٔ فروش موجودی و قیمت تمام‌شدهٔ خودش را ندارد؛ از کالای اصلی انبار حساب می‌شود
+            data["stock"] = instance.available_units
+            data["cost_price"] = instance.unit_cost
         # موجودی دقیق انبار فقط برای صاحب فروشگاه و مسئولان است؛ مشتری فقط «ناموجود» را می‌بیند
         user = getattr(self.context.get("request"), "user", None)
         # (مسئولان سطح‌های بالاتر فقط مشخصات عمومی و وضعیت تایید را می‌بینند، نه موجودی و قیمت تمام‌شده)
@@ -131,7 +136,29 @@ class ShopProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("سقف خرید باید دست‌کم ۱ باشد (یا خالی بگذارید).")
         return v
 
+    def validate_base_qty(self, v):
+        if v < 1 or v > 100000:
+            raise serializers.ValidationError("تعداد واحد انبار در هر عدد باید عددی صحیح و دست‌کم ۱ باشد.")
+        return v
+
+    def validate_base_product(self, base):
+        if base is None:
+            return base
+        store = self.context.get("store") or getattr(self.instance, "store", None)
+        if store is not None and base.store_id != store.pk:
+            raise serializers.ValidationError("کالای اصلی باید از همین فروشگاه باشد.")
+        if self.instance and base.pk == self.instance.pk:
+            raise serializers.ValidationError("کالا نمی‌تواند بستهٔ فروش خودش باشد.")
+        if base.base_product_id:
+            raise serializers.ValidationError("کالای اصلی خودش بستهٔ فروش یک کالای دیگر است؛ همان کالای اصلی انبار را انتخاب کنید.")
+        return base
+
     def validate(self, attrs):
+        base = attrs["base_product"] if "base_product" in attrs else getattr(self.instance, "base_product", None)
+        if base and self.instance and self.instance.pack_products.exists():
+            raise serializers.ValidationError({"base_product": "این کالا خودش کالای اصلی چند بستهٔ فروش است و نمی‌تواند بستهٔ فروش شود."})
+        if base and self.instance and (self.instance.stock or 0) > 0 and not self.instance.base_product_id:
+            raise serializers.ValidationError({"base_product": "این کالا موجودی دارد؛ ابتدا در «موجودی انبار» موجودی‌اش را صفر کنید (یا بستهٔ جدید بسازید)."})
         # کالای وزنی: قیمت مصرف‌کننده = قیمت هر کیلو × وزن (گرد‌شده به تومان)؛ قیمت فروش نباید از آن بیشتر باشد
         ppk = attrs["price_per_kg"] if "price_per_kg" in attrs else getattr(self.instance, "price_per_kg", None)
         wt = attrs["weight_kg"] if "weight_kg" in attrs else getattr(self.instance, "weight_kg", None)
@@ -220,7 +247,7 @@ class ShopCategoryViewSet(viewsets.ModelViewSet):
 class MyShopProductViewSet(ScopedModelViewSet):
     """مدیریت محصولات فروشگاه اینترنتی توسط خود فروشگاه (و نظارت سطوح بالاتر)."""
 
-    queryset = ShopProduct.objects.select_related("store", "category").filter(archived_at__isnull=True)
+    queryset = ShopProduct.objects.select_related("store", "category", "base_product").filter(archived_at__isnull=True)
     serializer_class = ShopProductSerializer
     read_roles = ("governorate", "samt", "chamber", "union", "store")
     write_roles = ("store",)
@@ -239,7 +266,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
     UNIT_FIELDS = {
         "purchasing": {"category", "name", "description", "image", "unit", "brand", "sku", "min_stock", "shelf", "stock", "per_user_limit"},
         "sales": {"category", "name", "description", "image", "unit", "price", "old_price", "is_available", "is_active", "is_special",
-                  "order", "per_user_limit", "price_per_kg", "weight_kg", "variant_group", "variant_label"},
+                  "order", "per_user_limit", "price_per_kg", "weight_kg", "variant_group", "variant_label", "base_product", "base_qty"},
     }
 
     @staticmethod
@@ -247,6 +274,12 @@ class MyShopProductViewSet(ScopedModelViewSet):
         cat = serializer.validated_data.get("category")
         if cat is not None and cat.store_id not in (None, store.pk):
             raise ValidationError({"category": "این دسته مربوط به فروشگاه دیگری است."})
+
+    @staticmethod
+    def _check_base(store, serializer):
+        base = serializer.validated_data.get("base_product")
+        if base is not None and (base.store_id != store.pk or base.archived_at is not None or not store.is_featured):
+            raise ValidationError({"base_product": "کالای اصلی باید از انبار همین فروشگاه ویژه باشد."})
 
     def _check_unit_fields(self, store, serializer, creating: bool):
         from . import staff
@@ -287,12 +320,15 @@ class MyShopProductViewSet(ScopedModelViewSet):
     def perform_create(self, serializer):
         store = self._my_store()
         self._check_category(store, serializer)
+        self._check_base(store, serializer)
         self._check_unit_fields(store, serializer, True)
         # فروشگاه ویژه بدون تایید صمت عرضه می‌کند
         status = ShopProduct.Status.APPROVED if store.is_featured else ShopProduct.Status.PENDING
         # در فروشگاه ویژه موجودی اولیه به‌صورت «موجودی اولیه» در دفتر انبار ثبت می‌شود
         opening = serializer.validated_data.pop("stock", None) if store.is_featured else None
-        if store.is_featured and opening == 0:
+        if serializer.validated_data.get("base_product"):
+            opening = None        # بستهٔ فروش موجودی خودش را ندارد
+        elif store.is_featured and opening == 0:
             serializer.validated_data["stock"] = 0        # «۰» یعنی ناموجود، نه نامحدود
         product = self._save_in_scope(serializer, store=store, status=status)
         if opening:
@@ -309,7 +345,10 @@ class MyShopProductViewSet(ScopedModelViewSet):
     def perform_update(self, serializer):
         serializer.validated_data.pop("store", None)
         self._check_category(serializer.instance.store, serializer)
+        self._check_base(serializer.instance.store, serializer)
         self._check_unit_fields(serializer.instance.store, serializer, False)
+        if serializer.instance.base_product_id or serializer.validated_data.get("base_product"):
+            serializer.validated_data.pop("stock", None)        # بستهٔ فروش موجودی جدا ندارد
         # ویرایش نام یا قیمت، محصول را دوباره به صف تایید کارشناس صمت می‌برد
         instance = serializer.instance
         changed = any(
@@ -360,7 +399,7 @@ def public_shop(request, pk):
         expire_unpaid_orders(store, limit=50)       # موجودی نگه‌داشته‌شده‌ی سفارش‌های رهاشده آزاد شود
     qs = store.shop_products.filter(
         is_active=True, status=ShopProduct.Status.APPROVED
-    ).select_related("category", "store__union")
+    ).select_related("category", "store__union", "base_product").exclude(pack_products__isnull=False)   # کالای اصلی انبار که بستهٔ فروش دارد، مستقیم عرضه نمی‌شود
     if (category := request.query_params.get("category", "")).isdigit():
         qs = qs.filter(category_id=int(category))
     if q := request.query_params.get("q"):
@@ -377,7 +416,7 @@ def public_shop_products(request):
     qs = ShopProduct.objects.filter(
         is_active=True, is_available=True, status=ShopProduct.Status.APPROVED,
         store__status=Store.Status.ACTIVE,
-    ).select_related("store__union", "category")
+    ).select_related("store__union", "category", "base_product").exclude(pack_products__isnull=False)
     if (county := request.query_params.get("county", "")).isdigit():
         qs = stores_in_county(qs, int(county), prefix="store__")
     if (category := request.query_params.get("category", "")).isdigit():
@@ -565,7 +604,7 @@ class ShopBundleSerializer(serializers.ModelSerializer):
 
     def get_sold_out(self, b):
         return any(i.product.sold_out or not i.product.is_available or (
-            i.product.stock is not None and i.product.stock < i.quantity) for i in b.items.all())
+            i.product.available_units is not None and i.product.available_units < i.quantity) for i in b.items.all())
 
     def to_internal_value(self, data):
         # در درخواست multipart (همراه تصویر) اقلام به‌صورت رشته JSON می‌آید

@@ -74,7 +74,7 @@ export default function HeroSlider() {
         {slides.map((slide, i) => (
           <div key={slide.id} className={cx("absolute inset-0 transition-opacity duration-700", i === index ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0")} aria-hidden={i !== index} inert={i !== index}>
             {/* هر نسبت/اندازه‌ای از تصویر کامل و بدون کشیدگی دیده می‌شود؛ فضای خالی با نسخهٔ محوشدهٔ خود تصویر پر می‌شود */}
-            <img src={slide.image} alt="" aria-hidden loading="lazy" decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-80 blur-2xl" onError={(e) => (e.currentTarget.style.display = "none")} />
+            <img src={slide.image} alt="" aria-hidden loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-80 blur-2xl" onError={(e) => (e.currentTarget.style.display = "none")} />
             <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onLoad={(e) => { if (i === 0 && e.currentTarget.naturalHeight) setRatio(Math.min(3.2, Math.max(1.6, e.currentTarget.naturalWidth / e.currentTarget.naturalHeight))); }} onError={(e) => (e.currentTarget.style.display = "none")} />
             {hasText(slide) && <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />}
             {slide.link_url && (/^https?:\/\//.test(slide.link_url) ? (

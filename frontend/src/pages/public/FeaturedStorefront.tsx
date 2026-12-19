@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Flame, Gift, Minus, Package, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import ShopCart, { type CartLine } from "../../components/ShopCart";
 import { Badge, Button, Card, cx, Input, Loading, Sheet } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
 
-type Product = {
+export type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
   per_user_limit: number | null; price_per_kg?: number | null; weight_kg?: string | null;
@@ -20,9 +20,9 @@ type Bundle = {
 };
 
 /** نام پایه‌ی گروه وزن‌ها: نام محصول بدون برچسب وزن («مرغ منجمد ۲ کیلویی» ← «مرغ منجمد») */
-const kgOf = (p: Product) => Number(p.weight_kg) || parseFloat((p.variant_label ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0;
-const labelOf = (p: Product) => (p.weight_kg && Number(p.weight_kg) > 0 ? `${num(Number(p.weight_kg), 3)} کیلویی` : p.variant_label || p.name);
-const baseName = (p: Product) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
+export const kgOf = (p: Product) => Number(p.weight_kg) || parseFloat((p.variant_label ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0;
+export const labelOf = (p: Product) => (p.weight_kg && Number(p.weight_kg) > 0 ? `${num(Number(p.weight_kg), 3)} کیلویی` : p.variant_label || p.name);
+export const baseName = (p: Product) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
 
 const listPrice = (p: Product) => Math.max(p.old_price ?? 0, p.price);
 
@@ -204,13 +204,13 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                 const inCart = variants.reduce((s, v) => s + (cart[`p${v.id}`] ?? 0), 0);
                 return (
                   <Card key={p.variant_group} className={cx("flex gap-3 p-3", !live.length && "opacity-70")}>
-                    <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
-                      {gimg ? <img src={gimg} alt="" loading="lazy" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
+                    <Link to={`/s/${storeId}/shop/p/${p.id}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-white sm:size-28" aria-label={baseName(p)}>
+                      {gimg ? <img src={gimg} alt="" loading="lazy" decoding="async" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
                       {maxOff > 0 && <Badge tone="danger" className="absolute right-1 top-1 !px-2 !py-1 text-xs font-extrabold">تا {num(maxOff)}٪</Badge>}
                       {!live.length && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
-                    </div>
+                    </Link>
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <div className="line-clamp-2 text-sm font-semibold leading-5">{baseName(p)}</div>
+                      <Link to={`/s/${storeId}/shop/p/${p.id}`} className="line-clamp-2 text-sm font-semibold leading-5 hover:text-brand">{baseName(p)}</Link>
                       <div className="mt-0.5 text-[11px] text-muted">{num(variants.length)} وزن مختلف</div>
                       <div className="mt-1.5">
                         <div className="text-[11px] text-muted">شروع قیمت از</div>
@@ -230,15 +230,15 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
               const reached = p.per_user_limit != null && qty >= p.per_user_limit;
               return (
                 <Card key={p.id} id={`shop-p-${p.id}`} className={cx("flex scroll-mt-24 gap-3 p-3 transition-shadow", out && "opacity-70", flash === p.id && "ring-2 ring-accent")}>
-                  <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
+                  <Link to={`/s/${storeId}/shop/p/${p.id}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-white sm:size-28" aria-label={p.name}>
                     {p.image
-                      ? <img src={p.image} alt="" loading="lazy" className="size-full object-contain p-1.5" />
+                      ? <img src={p.image} alt="" loading="lazy" decoding="async" className="size-full object-contain p-1.5" />
                       : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
                     {p.discount_percent ? <Badge tone="danger" className="absolute right-1 top-1 !px-2 !py-1 text-xs font-extrabold">{num(p.discount_percent)}٪</Badge> : null}
                     {out && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
-                  </div>
+                  </Link>
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <div className="line-clamp-2 text-sm font-semibold leading-5">{p.name}</div>
+                    <Link to={`/s/${storeId}/shop/p/${p.id}`} className="line-clamp-2 text-sm font-semibold leading-5 hover:text-brand">{p.name}</Link>
                     
                     <div className="mt-0.5 truncate text-[11px] text-muted">{[p.brand, p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg), 3)} کیلویی · کیلویی ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`].filter(Boolean).join(" · ")}</div>
                     <div className="mt-1.5">
@@ -319,7 +319,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
   );
 }
 
-function Stepper({ qty, onChange, max, full }: { qty: number; onChange: (q: number) => void; max?: number; full?: boolean }) {
+export function Stepper({ qty, onChange, max, full }: { qty: number; onChange: (q: number) => void; max?: number; full?: boolean }) {
   return (
     <div className={cx("flex items-center justify-between gap-2 rounded-xl bg-brand-soft p-1", full ? "w-full" : "w-28")}>
       <button onClick={() => onChange(qty + 1)} disabled={max != null && qty >= max} className="grid size-8 place-items-center rounded-lg bg-brand text-brand-ink disabled:opacity-40" aria-label="بیشتر">

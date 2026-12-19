@@ -58,7 +58,7 @@ export default function Home() {
             onChange={(e) => setQ(e.target.value)}
             placeholder="جستجوی کالا: برنج، مرغ، روغن…"
             aria-label="جستجوی کالا"
-            className="h-13 w-full rounded-xl border border-line-strong bg-surface pr-12 pl-11 text-[15px] text-ink transition-colors placeholder:text-muted/70 hover:border-muted/50 focus:border-brand focus:outline-none focus:ring-[3px] focus:ring-brand/15"
+            className="h-13 w-full rounded-xl border border-line-strong bg-surface pr-12 pl-11 text-[15px] text-ink transition-colors placeholder:text-muted hover:border-muted/50 focus:border-brand focus:outline-none focus:ring-[3px] focus:ring-brand/15"
             type="search"
             enterKeyHint="search"
           />
@@ -258,7 +258,7 @@ function FeaturedStrip() {
               const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
               return (
                 <li key={p.id} className="w-36 shrink-0 snap-start sm:w-44">
-                  <Link to={`${to}?p=${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-[box-shadow,transform] duration-150 hover:shadow-lg active:scale-[0.98]">
+                  <Link to={`/s/${id}/shop/p/${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-[box-shadow,transform] duration-150 hover:shadow-lg active:scale-[0.98]">
                     <span className="relative grid h-24 place-items-center bg-white sm:h-40">
                       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-contain p-2" /> : <Flame className="size-8 text-muted/40" />}
                     </span>

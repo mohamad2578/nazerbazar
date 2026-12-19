@@ -1,5 +1,5 @@
 import { Home, Newspaper, LayoutDashboard, Map, Search, ShieldAlert, User } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Link, Outlet, useLocation } from "react-router-dom";
 import CountyPicker, { useFixDefaultCounty } from "../components/CountyPicker";
 import InstallPrompt from "../components/InstallPrompt";
@@ -128,10 +128,27 @@ export default function PublicLayout() {
 }
 
 export function ReportFab() {
+  // با اسکرول به پایین پنهان و با اسکرول به بالا دوباره نمایان می‌شود تا روی محتوا نیفتد
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    const on = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 8) return;
+      setHidden(y > last && y > 160);
+      last = y;
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
   return (
     <Link
       to="/report"
-      className="fixed bottom-24 left-4 z-[550] inline-flex h-10 items-center gap-1.5 rounded-full border border-danger/25 bg-white/55 px-3.5 text-[13px] font-bold text-danger shadow-[0_4px_16px_rgba(0,0,0,0.10)] backdrop-blur-md backdrop-saturate-150 transition-colors hover:bg-white/80 active:scale-[0.97] dark:bg-black/40 dark:hover:bg-black/55 lg:bottom-8"
+      tabIndex={hidden ? -1 : 0}
+      className={cx(
+        "fixed bottom-24 left-4 z-[550] inline-flex h-10 items-center gap-1.5 rounded-full border border-danger/25 bg-white/55 px-3.5 text-[13px] font-bold text-danger shadow-[0_4px_16px_rgba(0,0,0,0.10)] backdrop-blur-md backdrop-saturate-150 transition-[transform,opacity,background-color] duration-200 hover:bg-white/80 active:scale-[0.97] lg:bottom-8",
+        hidden && "pointer-events-none translate-y-6 opacity-0",
+      )}
     >
       <ShieldAlert className="size-[18px]" /> گزارش تخلف
     </Link>

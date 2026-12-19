@@ -426,7 +426,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
       footer={<Button className="w-full" loading={m.isPending} disabled={!f.name || (multi && weighted && !product && !isPur ? !validRows.length || badRows > 0 || (ungrouped && !(kgNum(origW) > 0)) : ((!isPur && !weighted && !f.price) || saleTooHigh || (weighted && !isPur && !(saleRial > 0))))} onClick={() => m.mutate()}>{prog || (multi && weighted && !product && !isPur && validRows.length > 1 ? `ذخیره ${num(validRows.length)} وزن` : "ذخیره")}</Button>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="تصویر محصول" error={err.image} className="sm:col-span-2">
+        <Field label="تصویر محصول" error={err.image} className="sm:col-span-2" hint="عکس واضح، روی زمینهٔ سفید و از روبه‌رو بگیرید؛ خودکار مربع و سبک می‌شود. کالای بدون عکس کمتر دیده و خریده می‌شود.">
           <div className="max-w-56">
             <ImageUpload value={product?.image} onChange={setImage} aspect="4/3" />
           </div>

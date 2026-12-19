@@ -124,6 +124,14 @@ class ShopProduct(TimeStamped):
         ordering = ["order", "-created_at"]
         indexes = [models.Index(fields=["store", "is_active", "is_available", "status"])]
 
+    def save(self, *args, **kwargs):
+        # عکس تازه‌آپلودشده: مربع سفید، WebP و حداکثر ۱۰۰۰ پیکسل (سبک‌تر و یک‌شکل در ویترین)
+        if self.image and not getattr(self.image, "_committed", True):
+            from apps.cms.models import optimize_image
+
+            self.image = optimize_image(self.image, max_side=1000, quality=82, square=True)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.name} ({self.store.name})"
 

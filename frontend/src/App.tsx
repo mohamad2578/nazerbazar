@@ -36,6 +36,7 @@ const Dashboard = lazy(() => import("./pages/panel/Dashboard"));
 const Stores = lazy(() => import("./pages/panel/Stores"));
 const Products = lazy(() => import("./pages/panel/Products"));
 const FeaturedShop = lazy(() => import("./pages/public/FeaturedShop"));
+const ProductPage = lazy(() => import("./pages/public/ProductPage"));
 const Couriers = lazy(() => import("./pages/panel/Couriers"));
 const ErpDashboard = lazy(() => import("./pages/panel/erp/ErpDashboard"));
 const ErpInventory = lazy(() => import("./pages/panel/erp/Inventory"));
@@ -107,6 +108,7 @@ export default function App() {
           <Route path="p/:id" element={<ProductDetail />} />
           <Route path="s/:id" element={<StoreDetail />} />
           <Route path="s/:id/shop" element={<FeaturedShop />} />
+          <Route path="s/:id/shop/p/:pid" element={<ProductPage />} />
           <Route path="map" element={<MapPage />} />
           <Route path="track" element={<Track />} />
           <Route path="subsidized" element={<Subsidized />} />

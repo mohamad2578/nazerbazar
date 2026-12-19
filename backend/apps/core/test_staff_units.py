@@ -485,6 +485,25 @@ class StaffUnitTests(Base):
             self.assertLessEqual(max(img.size), 1600)
         s.image.storage.delete(s.image.name)
 
+    def test_product_image_becomes_square_white_webp(self):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        buf = BytesIO()
+        Image.new("RGB", (1200, 400), (10, 120, 30)).save(buf, "JPEG")
+        self.rice.image = SimpleUploadedFile("wide.jpg", buf.getvalue(), content_type="image/jpeg")
+        self.rice.save()
+        self.assertTrue(self.rice.image.name.endswith(".webp"), self.rice.image.name)
+        with self.rice.image.open("rb") as fh:
+            img = Image.open(fh)
+            self.assertEqual(img.format, "WEBP")
+            self.assertEqual(img.size[0], img.size[1])            # مربع
+            self.assertLessEqual(img.size[0], 1000)
+            self.assertGreater(min(img.convert("RGB").getpixel((5, 5))), 240)   # گوشه‌ها سفید (حاشیهٔ بوم)
+        self.rice.image.storage.delete(self.rice.image.name)
+
     def _slot_order(self, day, start, user=None):
         body = {"items": [{"product": self.rice.pk, "quantity": 1}], "delivery": "delivery", "address": "x", "lat": "34.8",
                 "lng": "48.5", "payment_method": "online", "delivery_date": day, "delivery_start": start}

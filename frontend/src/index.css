@@ -171,6 +171,7 @@ input[type="number"]::-webkit-inner-spin-button {
 /* اسکلت بارگذاری */
 @keyframes sk { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
 .skeleton { background: linear-gradient(90deg, var(--surface-2) 30%, #f6f7f9 50%, var(--surface-2) 70%); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: 0.5rem; }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .select-chevron {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23566070' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");

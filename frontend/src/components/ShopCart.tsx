@@ -221,12 +221,16 @@ export default function ShopCart({
         <div className="safe-bottom fixed inset-x-0 bottom-16 z-[640] px-4 lg:bottom-5">
           <button
             onClick={() => setOpen(true)}
-            className="mx-auto flex w-full max-w-md items-center justify-between gap-3 rounded-2xl bg-brand px-4 py-3 text-brand-ink shadow-xl"
+            className="mx-auto flex w-full max-w-md items-center justify-between gap-3 rounded-2xl bg-brand px-4 py-3 text-brand-ink shadow-xl transition-transform active:scale-[0.98]"
           >
-            <span className="inline-flex items-center gap-2 text-sm font-medium">
-              <ShoppingCart className="size-5" /> {num(count)} قلم در سبد
+            <span className="inline-flex items-center gap-2 text-sm font-medium" aria-live="polite">
+              <span key={count} className="inline-flex motion-safe:animate-[bump_.35s_ease-out]"><ShoppingCart className="size-5" /></span>
+              <span key={`n${count}`} className="inline-block motion-safe:animate-[bump_.35s_ease-out]">{num(count)}</span> قلم در سبد
             </span>
-            <span className="tabular font-bold">{toman(total)}</span>
+            <span className="text-left">
+              <span className="block tabular font-bold">{toman(total)}</span>
+              {saving > 0 && <span className="block text-[11px] font-medium text-accent">سود شما {toman(saving)}</span>}
+            </span>
           </button>
         </div>
       )}

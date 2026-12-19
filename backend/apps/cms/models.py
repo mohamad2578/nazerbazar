@@ -29,7 +29,7 @@ class Slide(TimeStamped):
         super().save(*args, **kwargs)
 
 
-def optimize_image(f, max_side: int = 1600, quality: int = 80):
+def optimize_image(f, max_side: int = 1600, quality: int = 80, square: bool = False):
     """فایل تصویر آپلودشده را کوچک و WebP می‌کند؛ اگر خوانده نشد همان فایل اصلی برمی‌گردد."""
     import os
     from io import BytesIO
@@ -40,6 +40,13 @@ def optimize_image(f, max_side: int = 1600, quality: int = 80):
     try:
         img = ImageOps.exif_transpose(Image.open(f))
         img.thumbnail((max_side, max_side))
+        if square:
+            # عکس کالا: روی بوم مربع سفید با کمی حاشیه، تا همهٔ کالاها در ویترین یک‌شکل دیده شوند (شفافیت هم سفید می‌شود)
+            img = img.convert("RGBA")
+            side = max(img.size)
+            canvas = Image.new("RGB", (side, side), (255, 255, 255))
+            canvas.paste(img, ((side - img.width) // 2, (side - img.height) // 2), img)
+            img = canvas
         if img.mode not in ("RGB", "RGBA"):
             img = img.convert("RGB")
         buf = BytesIO()

@@ -117,7 +117,12 @@ export default function Inventory() {
                     <td className="px-3 py-2.5 tabular text-muted">{r.old_price ? toman(r.old_price, false) : "—"}</td>
                     <td className="px-3 py-2.5 font-semibold tabular">{r.price ? toman(r.price, false) : <span className="font-normal text-danger">بدون قیمت</span>}</td>
                     <td className="px-3 py-2.5 tabular">{num(r.sold_30d)}</td>
-                    {seeCost && <td className={`px-3 py-2.5 tabular ${r.margin != null && r.margin < 0 ? "text-danger" : "text-ok"}`}>{r.margin != null ? `${num(r.margin, 1)}٪` : "—"}</td>}
+                    {seeCost && (
+                      <td className={`px-3 py-2.5 tabular ${r.margin != null && r.margin < 0 ? "text-danger" : r.margin != null && r.margin > 60 ? "text-warn" : "text-ok"}`}>
+                        {r.margin != null ? `${num(r.margin, 1)}٪` : "—"}
+                        {r.margin != null && r.margin > 60 && <div className="text-[10px] font-normal leading-4" title="قیمت خرید و فروش باید به یک واحد باشند؛ مثلا هر دو به ازای هر کیسه، نه یکی به کیلو و دیگری به کیسه">⚠ سود غیرعادی؛ واحد خرید و فروش را بررسی کنید</div>}
+                      </td>
+                    )}
                     {canDeleteRow && <td className="px-2 py-2.5"><button type="button" aria-label="حذف کالا" title="حذف کالا از انبار و فروشگاه" onClick={(e) => { e.stopPropagation(); setDeleting(r); }} className="grid size-9 place-items-center rounded-lg text-danger hover:bg-danger/10"><Trash2 className="size-4" /></button></td>}
                   </tr>
                 ))}

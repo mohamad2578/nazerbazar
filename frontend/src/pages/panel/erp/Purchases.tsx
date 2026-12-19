@@ -207,8 +207,13 @@ function LedgerSheet({ supplier, onClose }: { supplier: Supplier; onClose: () =>
   );
 }
 
-type Line = { product: string; qty: string; packs: string; cost: string; more: boolean; brand: string; company: string; pack_label: string; pack_size: string; batch_no: string; production_date: string; expiry_date: string };
-const newLine = (): Line => ({ product: "", qty: "1", packs: "", cost: "", more: false, brand: "", company: "", pack_label: "", pack_size: "1", batch_no: "", production_date: "", expiry_date: "" });
+type Line = { perKg: string; product: string; qty: string; packs: string; cost: string; more: boolean; brand: string; company: string; pack_label: string; pack_size: string; batch_no: string; production_date: string; expiry_date: string };
+const newLine = (): Line => ({ perKg: "", product: "", qty: "1", packs: "", cost: "", more: false, brand: "", company: "", pack_label: "", pack_size: "1", batch_no: "", production_date: "", expiry_date: "" });
+/** اگر «وزن هر عدد» پر شده باشد، تعداد و قیمت به کیلو وارد شده‌اند و به عدد (کیسه/بسته) تبدیل می‌شوند: تعداد ÷ وزن، قیمت × وزن */
+const perKgOf = (l: { perKg: string }) => Math.max(0, Number(String(l.perKg).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0);
+const effQty = (l: Line) => (perKgOf(l) > 0 ? Number(l.qty || 0) / perKgOf(l) : Number(l.qty || 0));
+const effCost = (l: Line) => (perKgOf(l) > 0 ? Math.round(toIntRial(l.cost) * perKgOf(l)) : toIntRial(l.cost));
+const qtyWhole = (l: Line) => Math.abs(effQty(l) - Math.round(effQty(l))) < 1e-6 && Math.round(effQty(l)) > 0;
 const UNITS = [["piece", "عدد"], ["kg", "کیلوگرم"], ["pack", "بسته"], ["l", "لیتر"], ["g", "گرم"], ["m", "متر"]];
 
 /** ثبت خرید در یک صفحه: تامین‌کننده و کالا را همین‌جا می‌شود تعریف کرد؛ جزئیات (برند، انقضا…) و هزینه‌های جانبی فقط در صورت نیاز باز می‌شوند. */
@@ -229,12 +234,12 @@ function PurchaseForm({ suppliers, onClose }: { suppliers: Supplier[]; onClose: 
   const goods = lines.reduce((s, l) => s + Number(l.qty || 0) * toIntRial(l.cost), 0);
   const total = goods - toIntRial(f.discount) + toIntRial(f.tax) + toIntRial(f.shipping);
   const bad = (l: Line) => !!(l.expiry_date && l.production_date && l.expiry_date < l.production_date);
-  const valid = f.supplier && lines.length && lines.every((l) => l.product && Number(l.qty) > 0 && toIntRial(l.cost) > 0 && !bad(l));
+  const valid = f.supplier && lines.length && lines.every((l) => l.product && Number(l.qty) > 0 && toIntRial(l.cost) > 0 && !bad(l) && qtyWhole(l));
   const m = useMutation({
     mutationFn: () => api.post("/erp/purchases/", {
       supplier: Number(f.supplier), date: f.date, number: f.number, note: f.note, discount: toIntRial(f.discount), tax: toIntRial(f.tax), shipping: toIntRial(f.shipping),
       paid: toIntRial(f.paid), items: lines.map((l) => ({
-        product: Number(l.product), qty: Number(l.qty), unit_cost: toIntRial(l.cost), brand: l.brand, company: l.company, pack_label: l.pack_label,
+        product: Number(l.product), qty: Math.round(effQty(l)), unit_cost: effCost(l), brand: l.brand, company: l.company, pack_label: l.pack_label,
         pack_size: Number(l.pack_size || 1), batch_no: l.batch_no, production_date: l.production_date || null, expiry_date: l.expiry_date || null,
       })),
     }),
@@ -279,6 +284,16 @@ function PurchaseForm({ suppliers, onClose }: { suppliers: Supplier[]; onClose: 
                 <PriceInput value={l.cost} onChange={(v) => setLine(i, { cost: v })} placeholder="قیمت هر عدد" />
                 <button type="button" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))} className="grid h-11 place-items-center text-muted hover:text-danger disabled:opacity-30" aria-label="حذف"><Trash2 className="size-4" /></button>
               </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                <label htmlFor={`pk${i}`}>اگر تعداد و قیمت را به کیلو وارد می‌کنید، وزن هر عدد فروش (کیسه/بسته) را بنویسید:</label>
+                <Input id={`pk${i}`} type="number" min={0} step="any" value={l.perKg} onChange={(e) => setLine(i, { perKg: e.target.value })} dir="ltr" className="!h-9 w-24 text-left" placeholder="مثلا ۱۰" />
+                <span>کیلو</span>
+              </div>
+              {perKgOf(l) > 0 && Number(l.qty) > 0 && (
+                qtyWhole(l)
+                  ? <p className="rounded-lg bg-brand-soft px-2.5 py-1.5 text-xs">به انبار وارد می‌شود: <b className="tabular">{num(Math.round(effQty(l)))} عدد</b> ({num(perKgOf(l), 3)} کیلویی) با قیمت هر عدد <b className="tabular">{toman(effCost(l))}</b></p>
+                  : <p className="rounded-lg bg-danger-soft px-2.5 py-1.5 text-xs text-danger">{num(Number(l.qty))} کیلو بر {num(perKgOf(l), 3)} عدد صحیح نمی‌شود؛ مقدار یا وزن هر عدد را اصلاح کنید.</p>
+              )}
               <button type="button" onClick={() => setLine(i, { more: !l.more })} className="text-xs text-brand">{l.more ? "بستن جزئیات" : "+ برند، گروه‌بندی، انقضا و بچ (اختیاری)"}</button>
               {l.more && (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

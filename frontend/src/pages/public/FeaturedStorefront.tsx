@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Flame, Gift, Minus, Package, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import ShopCart, { type CartLine } from "../../components/ShopCart";
 import { Badge, Button, Card, cx, Input, Loading, Sheet } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -49,6 +50,20 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
 
   const items = products.data ?? [];
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // لینک از صفحهٔ اصلی (?p=شناسه‌ی کالا): کالای گروهی پنجرهٔ وزن‌ها را باز می‌کند، کالای تکی به کارتش می‌رود و چشمک می‌زند
+  const [sp, setSp] = useSearchParams();
+  const [flash, setFlash] = useState<number | null>(null);
+  useEffect(() => {
+    const id = Number(sp.get("p"));
+    if (!id || !products.data) return;
+    const target = products.data.find((x) => x.id === id);
+    const next = new URLSearchParams(sp); next.delete("p"); setSp(next, { replace: true });
+    if (!target) return;
+    if (target.variant_group) { setOpenGroup(target.variant_group); return; }
+    setFlash(id);
+    setTimeout(() => document.getElementById(`shop-p-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+    setTimeout(() => setFlash(null), 3500);
+  }, [sp, products.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState<number | "none" | null>(null);
   const cats = useMemo(() => {
@@ -214,7 +229,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
               const qty = cart[`p${p.id}`] ?? 0;
               const reached = p.per_user_limit != null && qty >= p.per_user_limit;
               return (
-                <Card key={p.id} className={cx("flex gap-3 p-3", out && "opacity-70")}>
+                <Card key={p.id} id={`shop-p-${p.id}`} className={cx("flex scroll-mt-24 gap-3 p-3 transition-shadow", out && "opacity-70", flash === p.id && "ring-2 ring-accent")}>
                   <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
                     {p.image
                       ? <img src={p.image} alt="" loading="lazy" className="size-full object-contain p-1.5" />

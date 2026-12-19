@@ -233,7 +233,7 @@ function FeaturedStrip() {
     return true;
   }).slice(0, 12);
   if (!items.length) return null;
-  const to = `/s/${id}`;
+  const to = `/s/${id}/shop`;
   return (
     <section aria-label="تازه‌ترین کالاهای فروشگاه ویژه" className="-mx-4 overflow-hidden bg-brand sm:mx-0 sm:rounded-2xl">
       <div className="flex items-stretch gap-3 px-3 py-2.5 sm:gap-4 sm:p-4">
@@ -257,7 +257,7 @@ function FeaturedStrip() {
               const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
               return (
                 <li key={p.id} className="w-36 shrink-0 snap-start sm:w-44">
-                  <Link to={to} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
+                  <Link to={`${to}?p=${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
                     <span className="relative grid h-24 place-items-center bg-white sm:h-40">
                       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-contain p-2" /> : <Flame className="size-8 text-muted/40" />}
                     </span>

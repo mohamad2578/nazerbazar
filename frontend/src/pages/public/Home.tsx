@@ -256,9 +256,9 @@ function FeaturedStrip() {
               const pct = p.discount_percent ?? 0;
               const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
               return (
-                <li key={p.id} className="w-44 shrink-0 snap-start sm:w-52">
+                <li key={p.id} className="w-40 shrink-0 snap-start sm:w-44">
                   <Link to={to} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
-                    <span className="relative grid h-44 place-items-center bg-surface-2 sm:h-52">
+                    <span className="relative grid h-32 place-items-center bg-surface-2 sm:h-36">
                       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-cover" /> : <Flame className="size-8 text-muted/40" />}
                     </span>
                     <span className="flex flex-1 flex-col gap-1.5 p-2.5">
@@ -274,7 +274,7 @@ function FeaturedStrip() {
               );
             })}
             <li className="w-36 shrink-0 snap-start">
-              <Link to={to} className="grid h-full min-h-72 place-items-center rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
+              <Link to={to} className="grid h-full min-h-52 place-items-center rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
                 <span className="flex flex-col items-center gap-2 text-sm font-extrabold text-brand">
                   <span className="grid size-12 place-items-center rounded-full bg-brand-soft"><ChevronLeft className="size-6" /></span>
                   مشاهده همه

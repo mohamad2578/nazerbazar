@@ -70,15 +70,14 @@ export default function Home() {
         </div>
       </section>
 
-      {!searching && <PromoButton />}
       {!searching && <FeaturedStrip />}
 
       {!searching && (
-        <nav aria-label="دسترسی سریع" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
+        <nav aria-label="دسترسی سریع" className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">
           <QuickLink to="/subsidized" icon={<PackageCheck />} title="کالای تنظیم بازار" sub="سهمیه‌ای و یارانه‌ای" />
-          <QuickLink to="/discounts" icon={<BadgePercent />} title="تخفیفات فروشگاه‌ها" sub="پیشنهادهای ویژه" />
-          <QuickLink to="/rates" icon={<ClipboardList />} title="نرخ‌نامه اتحادیه‌ها" sub="حداکثر قیمت هر کالا" />
-          <QuickLink to="/suppliers" icon={<Truck />} title="ثبت‌نام تامین‌کنندگان" sub="فرم تامین کالا" />
+          <QuickLink to="/discounts" icon={<BadgePercent />} title="تخفیف فروشگاه‌ها" sub="کالاهای حراج‌شده شهر شما" />
+          <QuickLink to="/rates" icon={<ClipboardList />} title="نرخ مصوب اتحادیه‌ها" sub="سقف مجاز قیمت هر کالا" />
+          <QuickLink to="/suppliers" icon={<Truck />} title="تامین‌کننده هستید؟" sub="فرم ثبت‌نام تامین کالا" />
         </nav>
       )}
 
@@ -172,8 +171,8 @@ function PromoButton() {
       <span className="absolute inset-y-0 right-0 w-1.5 bg-accent" aria-hidden />
       <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-accent text-accent-ink"><Flame className="size-6" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-extrabold text-accent-ink sm:text-lg">طرح ویژه تخفیف</span>
-        <span className="block truncate text-xs text-warn sm:text-sm">اقلام اساسی با قیمت ویژه و ارسال با پیک<span className="hidden sm:inline"> · {q.data.name}</span></span>
+        <span className="block text-base font-extrabold text-accent-ink sm:text-lg">فروشگاه ویژه ناظر ۷۲۴</span>
+        <span className="block truncate text-xs text-warn sm:text-sm">قیمت ویژه اقلام اساسی؛ پیک تا درب منزل می‌آورد</span>
       </span>
       <span className="hidden h-10 shrink-0 items-center gap-1 rounded-lg bg-accent-ink px-4 text-sm font-medium text-accent-soft transition-transform group-hover:-translate-x-0.5 sm:inline-flex">
         ورود به فروشگاه <ChevronLeft className="size-4" />
@@ -223,7 +222,9 @@ function FeaturedStrip() {
     const rtl = getComputedStyle(el).direction === "rtl" ? -1 : 1;
     el.scrollBy({ left: d * rtl * el.clientWidth * 0.7, behavior: "smooth" });
   };
-  if (!id || !q.data) return null;
+  if (store.isLoading || (id && q.isLoading)) return <div className="skeleton -mx-4 h-56 sm:mx-0 sm:h-72 sm:rounded-2xl" aria-hidden />;
+  if (!id) return null;
+  if (!q.data) return <PromoButton />;
   const seen = new Set<string>();
   const groups = new Map<string, number>();
   q.data.forEach((p) => { if (p.variant_group) groups.set(p.variant_group, (groups.get(p.variant_group) ?? 0) + 1); });
@@ -232,7 +233,7 @@ function FeaturedStrip() {
     if (p.variant_group) { if (seen.has(p.variant_group)) return false; seen.add(p.variant_group); }
     return true;
   }).slice(0, 12);
-  if (!items.length) return null;
+  if (!items.length) return <PromoButton />;
   const to = `/s/${id}/shop`;
   return (
     <section aria-label="تازه‌ترین کالاهای فروشگاه ویژه" className="-mx-4 overflow-hidden bg-brand sm:mx-0 sm:rounded-2xl">
@@ -257,7 +258,7 @@ function FeaturedStrip() {
               const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
               return (
                 <li key={p.id} className="w-36 shrink-0 snap-start sm:w-44">
-                  <Link to={`${to}?p=${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
+                  <Link to={`${to}?p=${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-[box-shadow,transform] duration-150 hover:shadow-lg active:scale-[0.98]">
                     <span className="relative grid h-24 place-items-center bg-white sm:h-40">
                       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-contain p-2" /> : <Flame className="size-8 text-muted/40" />}
                     </span>
@@ -291,8 +292,8 @@ function FeaturedStrip() {
 
 function QuickLink({ to, icon, title, sub }: { to: string; icon: React.ReactNode; title: string; sub: string }) {
   return (
-    <Link to={to} className="group flex items-center gap-3 bg-surface px-4 py-4 transition-colors hover:bg-brand-soft">
-      <span className="shrink-0 text-brand [&>svg]:size-6">{icon}</span>
+    <Link to={to} className="group flex min-h-14 items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-brand-soft active:bg-brand-soft">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft text-brand [&>svg]:size-5">{icon}</span>
       <span className="min-w-0">
         <span className="block text-sm font-bold leading-5">{title}</span>
         <span className="mt-0.5 hidden truncate text-xs text-muted sm:block">{sub}</span>

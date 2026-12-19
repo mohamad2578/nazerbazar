@@ -60,6 +60,16 @@ try {
   /* حالت خصوصی مرورگر */
 }
 
+// یک‌بار برای همه: انتخاب‌های قدیمی (مثلا کبودراهنگ که روی بعضی گوشی‌ها مانده بود) به همدان برمی‌گردد
+try {
+  if (!localStorage.getItem("nb.county.init2")) {
+    localStorage.setItem("nb.county.init2", "1");
+    localStorage.setItem("nb.county", JSON.stringify(DEFAULT_COUNTY));
+  }
+} catch {
+  /* حالت خصوصی مرورگر */
+}
+
 export const useCounty = () => usePref<County | null>("nb.county", DEFAULT_COUNTY);
 
 /** موقعیت فعلی کاربر برای محاسبه فاصله فروشگاه‌ها */

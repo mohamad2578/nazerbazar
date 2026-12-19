@@ -1,13 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, MapPin } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { useCounty } from "../lib/prefs";
+import { DEFAULT_COUNTY, useCounty } from "../lib/prefs";
 import { cx, Input, Loading, Sheet } from "./ui";
 
 type Geo = { id: number; name: string; counties: { id: number; name: string; lat?: string; lng?: string }[] }[];
 
 export const useGeoTree = () => useQuery({ queryKey: ["geo"], queryFn: () => api.get<Geo>("/public/geo/"), staleTime: 3600_000 });
+
+/** شناسهٔ شهرستان پیش‌فرض (همدان) را از روی نام از فهرست سرور درست می‌کند؛ شناسهٔ ثابت در کد ممکن است روی سرور شهرستان دیگری باشد. */
+export function useFixDefaultCounty() {
+  const [county, setCounty] = useCounty();
+  const { data } = useGeoTree();
+  useEffect(() => {
+    if (!data || !county || county.name !== DEFAULT_COUNTY.name) return;
+    const all = data.flatMap((p) => p.counties.map((c) => ({ ...c, province: p.name })));
+    const real = all.find((c) => c.name === "همدان" && c.province === "همدان") ?? all.find((c) => c.name === "همدان");
+    if (real && real.id !== county.id) setCounty(real);
+  }, [data, county, setCounty]);
+}
 
 export default function CountyPicker({ compact }: { compact?: boolean }) {
   const [county, setCounty] = useCounty();

@@ -1,7 +1,7 @@
 import { Home, Newspaper, LayoutDashboard, Map, Search, ShieldAlert, User } from "lucide-react";
 import { useEffect } from "react";
 import { NavLink, Link, Outlet, useLocation } from "react-router-dom";
-import CountyPicker from "../components/CountyPicker";
+import CountyPicker, { useFixDefaultCounty } from "../components/CountyPicker";
 import InstallPrompt from "../components/InstallPrompt";
 import { cx } from "../components/ui";
 import { isPanelUser, useAuth } from "../lib/auth";
@@ -29,6 +29,7 @@ const NAV = [
 ];
 
 export default function PublicLayout() {
+  useFixDefaultCounty();
   const { user } = useAuth();
   const { pathname } = useLocation();
   // ثبت بازدید هر صفحه عمومی برای گزارش «آمار بازدید»

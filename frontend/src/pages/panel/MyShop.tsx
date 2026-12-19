@@ -296,14 +296,16 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const [disc, setDisc] = useState(seed?.old_price && seed.price < seed.old_price ? String(Math.round((1 - seed.price / seed.old_price) * 100)) : hadWeight && product!.old_price && product!.price < product!.old_price ? String(Math.round((1 - product!.price / product!.old_price) * 100)) : "0");
   const wNum = Number(toEn(weight).replace(/[,٬،\s]/g, "").replace("٫", ".")) || 0;
   const perKgRial = toRial(perKg || "0");
-  const listRial = Math.round((perKgRial * wNum) / 10) * 10;
+  // قیمت مصرف‌کننده: یا مستقیم وارد می‌شود یا از «قیمت هر کیلو × وزن» می‌آید
+  const [consumerIn, setConsumerIn] = useState<string | null>(hadWeight && product!.old_price ? String(toToman(product!.old_price)) : null);
+  const listRial = consumerIn != null ? toRial(consumerIn || "0") : Math.round((perKgRial * wNum) / 10) * 10;
   // قیمت فروش یا از درصد تخفیف می‌آید یا مستقیم وارد می‌شود (هر کدام را عوض کنی، دیگری هم‌تراز می‌شود)
   const [saleInput, setSaleInput] = useState<string | null>(hadWeight && product!.price ? String(toToman(product!.price)) : null);
   const dPctIn = Math.min(90, Math.max(0, Number(toEn(disc)) || 0));
   const saleRial = saleInput != null ? toRial(saleInput || "0") : Math.round((listRial * (1 - dPctIn / 100)) / 10) * 10;
   const dPct = saleInput != null && listRial > 0 ? Math.max(0, Math.round((1 - saleRial / listRial) * 100)) : dPctIn;
   const saleTooHigh = weighted && listRial > 0 && saleRial > listRial;
-  const weightOk = perKgRial > 0 && wNum > 0;
+  const weightOk = listRial > 0 && wNum > 0;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   const kgNum = (w: string) => Number(toEn(w).replace(/[,٬،\s]/g, "").replace("٫", ".")) || 0;
@@ -346,6 +348,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           fd.set("price_per_kg", String(Math.round(rowPrice(r) / kgNum(r.weight))));
           fd.set("weight_kg", String(kgNum(r.weight)));
           fd.set("price", String(rowSale(r)));
+          fd.set("old_price", String(rowPrice(r)));
           fd.set("is_available", "true");
           fd.set("is_active", String(r.active));
           if (f.category) fd.set("category", String(f.category));
@@ -371,9 +374,10 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
         if (!product) fd.set("price", "0");
       } else {
         if (weighted) {
-          fd.set("price_per_kg", String(perKgRial));
+          fd.set("price_per_kg", String(consumerIn != null && wNum > 0 ? Math.round(listRial / wNum) : perKgRial));
           fd.set("weight_kg", String(wNum));
           fd.set("price", String(saleRial));
+          fd.set("old_price", String(listRial));
         } else {
           fd.set("price", String(toRial(f.price || "0")));
           fd.set("old_price", f.old_price ? String(toRial(f.old_price)) : "");
@@ -495,19 +499,19 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           )}
           {weighted && !(multi && !product) && (
             <div className="space-y-3 rounded-xl border border-brand/40 bg-brand-soft/30 p-3 sm:col-span-2">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="قیمت هر کیلو" error={err.price_per_kg}><PriceInput value={perKg} onChange={setPerKg} /></Field>
-                <Field label="وزن بسته (کیلوگرم)" error={err.weight_kg} hint="مثلا ۱۰ یا ۲٫۵"><Input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} dir="ltr" className="text-left" /></Field>
-                <Field label="تخفیف (٪)" hint="۰ = بدون تخفیف"><Input inputMode="numeric" value={saleInput != null ? String(dPct) : disc} onChange={(e) => { setSaleInput(null); setDisc(e.target.value); }} dir="ltr" className="text-left" /></Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="قیمت هر کیلو" error={err.price_per_kg} hint="با نوشتن آن، قیمت مصرف‌کننده = قیمت هر کیلو × وزن حساب می‌شود"><PriceInput value={perKg} onChange={(v) => { setPerKg(v); setConsumerIn(null); }} /></Field>
+                <Field label="وزن بسته (کیلوگرم)" error={err.weight_kg} hint="مثلا ۱۰ یا ۲٫۵ یا ۱٫۱۱۸"><Input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} dir="ltr" className="text-left" /></Field>
+                <Field label="قیمت مصرف‌کننده" error={err.old_price} hint="خودکار یا مستقیم بنویسید"><PriceInput onFocus={(e) => e.target.select()} value={consumerIn ?? (weightOk ? String(toToman(listRial)) : "")} onChange={(v) => setConsumerIn(v)} /></Field>
+                <Field label="تخفیف (٪)" hint="از قیمت‌ها حساب می‌شود؛ با نوشتن آن قیمت فروش عوض می‌شود"><Input inputMode="numeric" value={saleInput != null ? String(dPct) : disc} onChange={(e) => { setSaleInput(null); setDisc(e.target.value); }} dir="ltr" className="text-left" /></Field>
               </div>
-              <Field label="قیمت فروش (قابل تغییر)" hint="خودکار از تخفیف حساب می‌شود؛ هر عددی بنویسی همان قیمت فروش می‌شود" error={err.price || (saleTooHigh ? "قیمت فروش نباید از قیمت محصول بیشتر باشد." : undefined)}>
-                <PriceInput value={saleInput ?? (weightOk ? String(toToman(saleRial)) : "")} onChange={(v) => setSaleInput(v)} />
+              <Field label="قیمت فروش" hint="خودکار از تخفیف حساب می‌شود؛ هر عددی بنویسید همان قیمت فروش می‌شود" error={err.price || (saleTooHigh ? "قیمت فروش نباید از قیمت مصرف‌کننده بیشتر باشد." : undefined)}>
+                <PriceInput onFocus={(e) => e.target.select()} className="font-bold text-ok" value={saleInput ?? (weightOk ? String(toToman(saleRial)) : "")} onChange={(v) => setSaleInput(v)} />
               </Field>
               <dl className="grid grid-cols-2 gap-2 text-center">
-                <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت محصول (مصرف‌کننده)</dt><dd className="font-bold tabular">{weightOk ? toman(listRial) : "—"}</dd></div>
-                <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت فروش{dPct > 0 ? ` (${num(dPct)}٪ تخفیف)` : ""}</dt><dd className="font-bold tabular text-brand">{weightOk ? toman(saleRial) : "—"}</dd></div>
+                <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت مصرف‌کننده{wNum > 0 && listRial > 0 ? ` · کیلویی ${toman(Math.round(listRial / wNum), false)}` : ""}</dt><dd className="font-bold tabular">{weightOk ? toman(listRial) : "—"}</dd></div>
+                <div className="rounded-xl bg-surface p-2.5"><dt className="text-[11px] text-muted">قیمت فروش{dPct > 0 ? ` (${num(dPct)}٪ تخفیف)` : ""}{wNum > 0 && saleRial > 0 ? ` · کیلویی ${toman(Math.round(saleRial / wNum), false)}` : ""}</dt><dd className="font-bold tabular text-brand">{weightOk ? toman(saleRial) : "—"}</dd></div>
               </dl>
-              <p className="text-xs leading-6 text-muted">قیمت محصول = قیمت هر کیلو × وزن. قیمت فروش را می‌توانید مستقیم هم بنویسید. اگر قیمت هر کیلو یا وزن را عوض کنید و قیمت فروش را دستی نگذاشته باشید، از روی درصد تخفیف دوباره حساب می‌شود.</p>
             </div>
           )}
           {!weighted && <>

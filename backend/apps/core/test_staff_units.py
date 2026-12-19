@@ -779,6 +779,12 @@ class StaffUnitTests(Base):
         sales.patch(f"/api/shop-products/{pid}/", {"price_per_kg": 1_000_000, "weight_kg": "10", "price": 9_000_000}, format="json")
         pub = [p for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data if p["id"] == pid][0]
         self.assertEqual((pub["price_per_kg"], pub["weight_kg"]), (1_000_000, "10.000"))
+        # قیمت مصرف‌کننده را می‌شود مستقیم فرستاد (قیمت هر کیلو فقط مرجع است)؛ فروش بیشتر از آن رد می‌شود
+        ok = sales.patch(f"/api/shop-products/{pid}/", {"price_per_kg": 1_100_000, "weight_kg": "10", "old_price": 10_500_000, "price": 9_000_000}, format="json")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        self.assertEqual(ShopProduct.objects.get(pk=pid).old_price, 10_500_000)
+        bad = sales.patch(f"/api/shop-products/{pid}/", {"price_per_kg": 1_100_000, "weight_kg": "10", "old_price": 10_500_000, "price": 11_000_000}, format="json")
+        self.assertEqual(bad.status_code, 400)
 
     def test_weight_variants_share_a_group_but_stay_separate_products(self):
         """چند وزن یک کالا: هر وزن محصول مستقل (موجودی/سفارش خودش) است و فقط با variant_group در ویترین کنار هم می‌آید."""

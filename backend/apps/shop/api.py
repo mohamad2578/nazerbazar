@@ -167,12 +167,15 @@ class ShopProductSerializer(serializers.ModelSerializer):
         if ppk and wt:
             from decimal import ROUND_HALF_UP
 
-            list_price = int((Decimal(ppk) * wt / 10).to_integral_value(ROUND_HALF_UP)) * 10
+            # قیمت مصرف‌کننده: اگر کاربر مستقیم فرستاده همان؛ وگرنه قیمت هر کیلو × وزن (گرد‌شده به تومان)
+            explicit = attrs.get("old_price")
+            list_price = explicit if explicit else int((Decimal(ppk) * wt / 10).to_integral_value(ROUND_HALF_UP)) * 10
             sale = attrs.get("price", getattr(self.instance, "price", None))
             if sale and sale > list_price:
-                raise serializers.ValidationError({"price": "قیمت فروش نمی‌تواند از «قیمت هر کیلو × وزن» بیشتر باشد؛ برای تخفیف، قیمت فروش را کمتر بگذارید."})
+                raise serializers.ValidationError({"price": "قیمت فروش نمی‌تواند از قیمت مصرف‌کننده بیشتر باشد؛ برای تخفیف، قیمت فروش را کمتر بگذارید."})
             attrs["old_price"] = list_price
-            self._computed = {"old_price"}        # از قیمت وزنی محاسبه شده؛ نه از کلاینت
+            if not explicit:
+                self._computed = {"old_price"}        # از قیمت وزنی محاسبه شده؛ نه از کلاینت
         price = attrs.get("price", getattr(self.instance, "price", None))
         if price == 0 and attrs.get("is_active", getattr(self.instance, "is_active", False)):
             raise serializers.ValidationError({"price": "کالا تا وقتی واحد فروش قیمت نگذاشته فعال نمی‌شود."})

@@ -103,7 +103,7 @@ export default function MyShop() {
             const p = g[0];
             const soldOut = !p.is_available || (featured && p.sold_out);
             const dim = !p.is_active || soldOut;
-            const wnote = p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`;
+            const wnote = p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg), 3)} کیلویی · هر کیلو ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`;
             return (
               <Card key={p.id} className="flex min-w-0 items-stretch gap-3 p-3">
                 <div className={cx("relative size-20 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-24", dim && "opacity-60")}>
@@ -169,6 +169,8 @@ function groupVariants(rows: ShopProductT[]): ShopProductT[][] {
   out.forEach((g) => g.sort((a, b) => kgOfLabel(a) - kgOfLabel(b)));
   return out;
 }
+/** برچسب وزن از خود وزن (با اعشار، مثلا ۱٫۱۱۸ کیلویی) ساخته می‌شود؛ برچسب ذخیره‌شده فقط جایگزین است */
+const labelOf = (p: ShopProductT) => (p.weight_kg && Number(p.weight_kg) > 0 ? `${num(Number(p.weight_kg), 3)} کیلویی` : p.variant_label || p.name);
 const groupTitle = (p: ShopProductT) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
 
 /** کارت یک کالای چندوزنی: همهٔ وزن‌ها در یک کارت، هر وزن با موجودی، نمایش/عدم‌نمایش و ویرایش خودش */
@@ -179,23 +181,44 @@ function VariantCard({ g, featured, canAdd, onEdit, onAdd, toggle, del }: {
   const first = g[0];
   const img = g.find((x) => x.image)?.image;
   const allHidden = g.every((x) => !x.is_active);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [renaming, setRenaming] = useState(false);
+  const [title, setTitle] = useState("");
+  // عنوان گروه = نام پایه؛ نام و برچسب همهٔ وزن‌ها با هم عوض می‌شود
+  const rename = useMutation({
+    mutationFn: async (nt: string) => {
+      for (const p of g) await api.patch(`/shop-products/${p.id}/`, { name: `${nt} ${labelOf(p)}`, variant_label: labelOf(p) });
+    },
+    onSuccess: () => { toast("عنوان کالا تغییر کرد"); setRenaming(false); qc.invalidateQueries({ queryKey: ["shop-products"] }); },
+    onError: (e: Error) => { toast(e.message, "danger"); qc.invalidateQueries({ queryKey: ["shop-products"] }); },
+  });
   return (
     <Card className="flex min-w-0 items-start gap-3 p-3 lg:col-span-2">
       <div className={cx("relative size-20 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-24", allHidden && "opacity-60")}>
         {img ? <img src={img} alt="" loading="lazy" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-7" /></span>}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="text-sm font-semibold leading-6">{groupTitle(first)}</div>
-          <Badge tone="brand">{num(g.length)} وزن</Badge>
-        </div>
+        {renaming ? (
+          <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); if (title.trim()) rename.mutate(title.trim()); }}>
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={110} aria-label="عنوان کالا" />
+            <Button size="sm" type="submit" loading={rename.isPending} icon={<Check className="size-4" />}>ذخیره</Button>
+            <Button size="sm" variant="ghost" type="button" aria-label="انصراف" icon={<X className="size-4" />} onClick={() => setRenaming(false)} />
+          </form>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="text-sm font-semibold leading-6">{groupTitle(first)}</div>
+            <Badge tone="brand">{num(g.length)} وزن</Badge>
+            {canAdd && <Button size="sm" variant="ghost" aria-label="ویرایش عنوان" title="ویرایش عنوان کالا" icon={<Pencil className="size-4" />} onClick={() => { setTitle(groupTitle(first)); setRenaming(true); }}>ویرایش عنوان</Button>}
+          </div>
+        )}
         <div className="text-[11px] text-muted">{[first.category_name || "بدون دسته", first.brand].filter(Boolean).join(" · ")}</div>
         <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
           {g.map((p) => {
             const soldOut = !p.is_available || (featured && p.sold_out);
             return (
               <li key={p.id} className={cx("flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2", (!p.is_active || soldOut) && "bg-surface-2/50")}>
-                <div className="w-24 shrink-0 text-sm font-bold">{p.variant_label || p.name}</div>
+                <div className="w-24 shrink-0 text-sm font-bold">{labelOf(p)}</div>
                 <div className="min-w-[9rem] flex-1">
                   <span className="whitespace-nowrap font-bold tabular text-ok">{toman(p.price)}</span>
                   {p.old_price && p.old_price > p.price ? <span className="mr-2 whitespace-nowrap text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
@@ -296,7 +319,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
         if (ungrouped) {
           // کالای قدیمی را با وزن فعلی‌اش وارد گروه می‌کنیم (نام، قیمت و موجودی‌اش دست نمی‌خورد جز پسوند وزن)
           const ow = kgNum(origW);
-          const olabel = `${num(ow)} کیلویی`;
+          const olabel = `${num(ow, 3)} کیلویی`;
           const ofd = new FormData();
           ofd.set("name", `${f.name.trim()} ${olabel}`);
           ofd.set("variant_group", group);
@@ -305,7 +328,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           await api.patch(`/shop-products/${seed!.id}/`, ofd);
         }
         for (const r of validRows) {
-          const label = `${num(kgNum(r.weight))} کیلویی`;
+          const label = `${num(kgNum(r.weight), 3)} کیلویی`;
           const fd = new FormData();
           fd.set("name", `${f.name.trim()} ${label}`);
           fd.set("variant_group", group);
@@ -359,6 +382,13 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
         if (!isPur) fd.set("order", f.order || "0");
       }
       if (image !== undefined) fd.set("image", image ?? "");
+      // کالای عضو گروه وزن: با عوض شدن وزن، برچسب و پسوند نام هم هم‌تراز شود (اعشار حفظ می‌شود)
+      if (product?.variant_group && weighted && wNum > 0) {
+        const nl = `${num(wNum, 3)} کیلویی`;
+        const old = product.variant_label || "";
+        fd.set("variant_label", nl);
+        if (old && f.name.trim().endsWith(old)) fd.set("name", `${f.name.trim().slice(0, -old.length).trim()} ${nl}`);
+      }
       return product ? api.patch(`/shop-products/${product.id}/`, fd) : api.post("/shop-products/", fd);
     },
     onSuccess: () => { toast("ذخیره شد"); qc.invalidateQueries({ queryKey: ["shop-products"] }); onClose(); },

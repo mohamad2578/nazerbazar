@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Flame, Gift, Minus, Package, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ShopCart, { type CartLine } from "../../components/ShopCart";
-import { Badge, Card, cx, Loading } from "../../components/ui";
+import { Badge, Button, Card, cx, Loading, Sheet } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
 
@@ -20,6 +20,7 @@ type Bundle = {
 
 /** نام پایه‌ی گروه وزن‌ها: نام محصول بدون برچسب وزن («مرغ منجمد ۲ کیلویی» ← «مرغ منجمد») */
 const kgOf = (p: Product) => Number(p.weight_kg) || parseFloat((p.variant_label ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0;
+const labelOf = (p: Product) => (p.weight_kg && Number(p.weight_kg) > 0 ? `${num(Number(p.weight_kg), 3)} کیلویی` : p.variant_label || p.name);
 const baseName = (p: Product) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
 
 const listPrice = (p: Product) => Math.max(p.old_price ?? 0, p.price);
@@ -47,6 +48,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
   }, [cart, cartKey]);
 
   const items = products.data ?? [];
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   // محصولات با «گروه وزن» یکسان در یک کارت می‌آیند؛ هر وزن ردیف جدا (قیمت و موجودی خودش) با دکمهٔ افزودن به سبد دارد
   const cards = useMemo(() => {
     const map = new Map<string, Product[]>();
@@ -152,46 +154,29 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
           <div className="grid gap-3 sm:grid-cols-2">
             {cards.map(({ p, variants }) => {
               if (variants.length > 1) {
+                const gimg = variants.find((v) => v.image)?.image;
+                const live = variants.filter((v) => !v.sold_out && v.is_available);
+                const from = Math.min(...(live.length ? live : variants).map((v) => v.price));
+                const inCart = variants.reduce((s, v) => s + (cart[`p${v.id}`] ?? 0), 0);
                 return (
-                  <Card key={p.variant_group} className="min-w-0 p-3">
-                    <div className="flex items-center gap-3">
-                      <div className="relative size-16 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-20">
-                        {variants.find((v) => v.image)?.image
-                          ? <img src={variants.find((v) => v.image)!.image!} alt="" loading="lazy" className="size-full object-contain p-1.5" />
-                          : <span className="grid size-full place-items-center text-muted"><Package className="size-7" /></span>}
+                  <Card key={p.variant_group} className={cx("flex gap-3 p-3", !live.length && "opacity-70")}>
+                    <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
+                      {gimg ? <img src={gimg} alt="" loading="lazy" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
+                      {!live.length && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <div className="line-clamp-2 text-sm font-semibold leading-5">{baseName(p)}</div>
+                      <div className="mt-0.5 text-[11px] text-muted">{num(variants.length)} وزن مختلف</div>
+                      <div className="mt-1.5">
+                        <div className="text-[11px] text-muted">شروع قیمت از</div>
+                        <div className="font-bold tabular text-ok">{toman(from)}</div>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold leading-6">{baseName(p)}</div>
-                        <div className="text-[11px] leading-5 text-muted">وزن مورد نظر را انتخاب کنید؛ می‌توانید چند وزن را هم‌زمان بخرید.</div>
+                      <div className="mt-auto pt-2">
+                        <button onClick={() => setOpenGroup(p.variant_group!)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-xl bg-brand text-sm text-brand-ink">
+                          {inCart ? <>انتخاب وزن · {num(inCart)} در سبد</> : <><Plus className="size-4" /> انتخاب وزن</>}
+                        </button>
                       </div>
                     </div>
-                    <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
-                      {variants.map((v) => {
-                        const vout = v.sold_out || !v.is_available;
-                        const vq = cart[`p${v.id}`] ?? 0;
-                        const vreached = v.per_user_limit != null && vq >= v.per_user_limit;
-                        return (
-                          <li key={v.id} className={cx("flex items-center gap-3 px-3 py-2.5", vout && "opacity-60")}>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-baseline gap-x-2">
-                                <span className="text-sm font-bold">{v.variant_label || v.name}</span>
-                                {v.discount_percent ? <Badge tone="danger" className="!px-1.5 text-[10px]">{num(v.discount_percent)}٪</Badge> : null}
-                              </div>
-                              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-                                <span className="whitespace-nowrap font-bold tabular text-ok">{toman(v.price)}</span>
-                                {v.old_price && v.old_price > v.price && <s className="whitespace-nowrap text-[11px] text-muted tabular">{toman(v.old_price, false)}</s>}
-                              </div>
-                              {v.per_user_limit != null && <div className="text-[10px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
-                            </div>
-                            <div className="w-28 shrink-0 sm:w-32">
-                              {vout ? <div className="grid h-9 place-items-center rounded-lg bg-surface-2 text-xs text-muted">ناموجود</div>
-                                : vq ? <Stepper qty={vq} max={vreached ? vq : undefined} onChange={(q) => setQty(`p${v.id}`, q)} full />
-                                : <button onClick={() => setQty(`p${v.id}`, 1)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-brand text-sm text-brand-ink transition-colors hover:bg-brand-strong"><Plus className="size-4" /> افزودن</button>}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
                   </Card>
                 );
               }
@@ -210,7 +195,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="line-clamp-2 text-sm font-semibold leading-5">{p.name}</div>
                     
-                    <div className="mt-0.5 truncate text-[11px] text-muted">{[p.brand, p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg))} کیلویی · کیلویی ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`].filter(Boolean).join(" · ")}</div>
+                    <div className="mt-0.5 truncate text-[11px] text-muted">{[p.brand, p.weight_kg && p.price_per_kg ? `بسته ${num(Number(p.weight_kg), 3)} کیلویی · کیلویی ${toman(p.price_per_kg)}` : `هر ${p.unit_display}`].filter(Boolean).join(" · ")}</div>
                     <div className="mt-1.5">
                       {p.old_price && p.old_price > p.price && (
                         <div className="text-[11px] text-muted">قیمت مصرف‌کننده: <s className="tabular">{toman(p.old_price, false)}</s></div>
@@ -236,6 +221,51 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
           </div>
         )}
       </section>
+
+      {(() => {
+        const vs = openGroup ? cards.find((c) => c.p.variant_group === openGroup)?.variants : undefined;
+        if (!vs) return null;
+        const gimg = vs.find((v) => v.image)?.image;
+        const inCart = vs.reduce((s, v) => s + (cart[`p${v.id}`] ?? 0), 0);
+        return (
+          <Sheet open onClose={() => setOpenGroup(null)} title={baseName(vs[0])}
+            footer={<Button className="w-full" onClick={() => setOpenGroup(null)}>{inCart ? `تایید و بستن · ${num(inCart)} مورد در سبد` : "بستن"}</Button>}>
+            <div className="mb-3 flex items-center gap-3">
+              <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-surface-2">
+                {gimg ? <img src={gimg} alt="" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-7" /></span>}
+              </div>
+              <p className="text-xs leading-6 text-muted">وزن مورد نظر را انتخاب کنید؛ می‌توانید چند وزن را هم‌زمان بخرید.</p>
+            </div>
+            <ul className="divide-y divide-line rounded-xl border border-line">
+              {vs.map((v) => {
+                const vout = v.sold_out || !v.is_available;
+                const vq = cart[`p${v.id}`] ?? 0;
+                const vreached = v.per_user_limit != null && vq >= v.per_user_limit;
+                return (
+                  <li key={v.id} className={cx("flex items-center gap-3 px-3 py-2.5", vout && "opacity-60")}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-sm font-bold">{labelOf(v)}</span>
+                        {v.discount_percent ? <Badge tone="danger" className="!px-1.5 text-[10px]">{num(v.discount_percent)}٪</Badge> : null}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+                        <span className="whitespace-nowrap font-bold tabular text-ok">{toman(v.price)}</span>
+                        {v.old_price && v.old_price > v.price && <s className="whitespace-nowrap text-[11px] text-muted tabular">{toman(v.old_price, false)}</s>}
+                      </div>
+                      {v.per_user_limit != null && <div className="text-[10px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
+                    </div>
+                    <div className="w-28 shrink-0 sm:w-32">
+                      {vout ? <div className="grid h-9 place-items-center rounded-lg bg-surface-2 text-xs text-muted">ناموجود</div>
+                        : vq ? <Stepper qty={vq} max={vreached ? vq : undefined} onChange={(q) => setQty(`p${v.id}`, q)} full />
+                        : <button onClick={() => setQty(`p${v.id}`, 1)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-brand text-sm text-brand-ink transition-colors hover:bg-brand-strong"><Plus className="size-4" /> افزودن</button>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </Sheet>
+        );
+      })()}
 
       <ShopCart featured storeId={storeId} storeName={storeName} lines={lines} setQty={setQty} clear={() => setCart({})} listTotal={listTotal} />
       {!!lines.length && <div className="h-16" />}

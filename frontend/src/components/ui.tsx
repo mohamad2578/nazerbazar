@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Inbox, Loader2, X } from "lucide-react";
 import { groupDigits } from "../lib/format";
 
@@ -157,7 +158,8 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
     };
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // به body منتقل می‌شود: اگر والدش (مثل هدر با backdrop-blur) فیلتر یا transform داشته باشد، «fixed» داخل همان والد گیر می‌کند و پنجره به‌هم می‌ریزد
+  return createPortal(
     <div className="fixed inset-0 z-[1000] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <div className="absolute inset-0 bg-ink/45" onClick={onClose} />
       <div className={cx("relative flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-surface shadow-xl sm:rounded-3xl motion-safe:animate-[sheet-in_.2s_ease-out]", wide ? "sm:max-w-3xl" : "sm:max-w-lg")}>
@@ -170,7 +172,8 @@ export function Sheet({ open, onClose, title, children, footer, wide }: { open: 
         <div className="overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="safe-bottom flex gap-2 border-t border-line px-5 pt-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

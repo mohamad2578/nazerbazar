@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Flame, Gift, Minus, Package, Plus } from "lucide-react";
+import { Flame, Gift, Minus, Package, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import ShopCart, { type CartLine } from "../../components/ShopCart";
-import { Badge, Button, Card, cx, Loading, Sheet } from "../../components/ui";
+import { Badge, Button, Card, cx, Input, Loading, Sheet } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
 
@@ -10,7 +10,7 @@ type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
   per_user_limit: number | null; price_per_kg?: number | null; weight_kg?: string | null;
-  variant_group?: string; variant_label?: string;
+  variant_group?: string; variant_label?: string; category?: number | null; category_name?: string;
 };
 type Bundle = {
   id: number; title: string; description: string; image: string | null; price: number; items_total: number; list_total: number;
@@ -49,11 +49,21 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
 
   const items = products.data ?? [];
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [cat, setCat] = useState<number | "none" | null>(null);
+  const cats = useMemo(() => {
+    const m = new Map<number, string>();
+    let none = false;
+    for (const p of items) { if (p.category) m.set(p.category, p.category_name || "بدون نام"); else none = true; }
+    return { list: [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], "fa")), none };
+  }, [items]);
+  const needle = search.trim().toLowerCase();
+  const shown = useMemo(() => items.filter((p) => (cat == null || (cat === "none" ? !p.category : p.category === cat)) && (!needle || p.name.toLowerCase().includes(needle) || (p.brand ?? "").toLowerCase().includes(needle))), [items, cat, needle]);
   // محصولات با «گروه وزن» یکسان در یک کارت می‌آیند؛ هر وزن ردیف جدا (قیمت و موجودی خودش) با دکمهٔ افزودن به سبد دارد
   const cards = useMemo(() => {
     const map = new Map<string, Product[]>();
     const order: (Product | string)[] = [];
-    for (const p of items) {
+    for (const p of shown) {
       if (!p.variant_group) { order.push(p); continue; }
       if (!map.has(p.variant_group)) { map.set(p.variant_group, []); order.push(p.variant_group); }
       map.get(p.variant_group)!.push(p);
@@ -63,7 +73,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
       const vs = map.get(o)!.sort((a, b) => kgOf(a) - kgOf(b));
       return { p: vs.find((v) => !v.sold_out && v.is_available) ?? vs[0], variants: vs };
     });
-  }, [items]);
+  }, [shown]);
   const packs = bundles.data ?? [];
 
   const lines = useMemo<CartLine[]>(() => {
@@ -148,8 +158,26 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
           <Flame className="size-5 text-danger" />
           <h2 className="font-semibold">کالاهای طرح ویژه</h2>
         </div>
+        {items.length > 0 && (
+          <div className="mb-3 space-y-2">
+            <div className="relative">
+              <Search className="absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="جستجوی کالا در این فروشگاه…" className="pr-9" aria-label="جستجوی کالا" />
+            </div>
+            {(cats.list.length > 0) && (
+              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="دسته‌بندی">
+                {[{ k: null as number | "none" | null, n: "همه" }, ...cats.list.map(([id, n]) => ({ k: id as number | "none" | null, n })), ...(cats.none ? [{ k: "none" as const, n: "سایر" }] : [])].map((c) => (
+                  <button key={String(c.k)} role="tab" aria-selected={cat === c.k} onClick={() => setCat(c.k)}
+                    className={cx("h-9 shrink-0 rounded-full border px-4 text-sm transition-colors", cat === c.k ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface hover:bg-surface-2")}>{c.n}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {!items.length ? (
           <Card><p className="p-6 text-center text-sm text-muted">هنوز کالایی ثبت نشده است.</p></Card>
+        ) : !cards.length ? (
+          <Card><p className="p-6 text-center text-sm text-muted">کالایی با این جستجو یا دسته‌بندی پیدا نشد.</p></Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {cards.map(({ p, variants }) => {
@@ -157,11 +185,13 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                 const gimg = variants.find((v) => v.image)?.image;
                 const live = variants.filter((v) => !v.sold_out && v.is_available);
                 const from = Math.min(...(live.length ? live : variants).map((v) => v.price));
+                const maxOff = Math.max(0, ...(live.length ? live : variants).map((v) => v.discount_percent ?? 0));
                 const inCart = variants.reduce((s, v) => s + (cart[`p${v.id}`] ?? 0), 0);
                 return (
                   <Card key={p.variant_group} className={cx("flex gap-3 p-3", !live.length && "opacity-70")}>
                     <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-surface-2 sm:size-28">
                       {gimg ? <img src={gimg} alt="" loading="lazy" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
+                      {maxOff > 0 && <Badge tone="danger" className="absolute right-1 top-1 !px-2 !py-1 text-xs font-extrabold">تا {num(maxOff)}٪</Badge>}
                       {!live.length && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col">
@@ -189,7 +219,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     {p.image
                       ? <img src={p.image} alt="" loading="lazy" className="size-full object-contain p-1.5" />
                       : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
-                    {p.discount_percent ? <Badge tone="danger" className="absolute right-1 top-1 !px-1.5 text-[10px]">{num(p.discount_percent)}٪</Badge> : null}
+                    {p.discount_percent ? <Badge tone="danger" className="absolute right-1 top-1 !px-2 !py-1 text-xs font-extrabold">{num(p.discount_percent)}٪</Badge> : null}
                     {out && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col">
@@ -246,7 +276,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">
                         <span className="text-sm font-bold">{labelOf(v)}</span>
-                        {v.discount_percent ? <Badge tone="danger" className="!px-1.5 text-[10px]">{num(v.discount_percent)}٪</Badge> : null}
+                        {v.discount_percent ? <Badge tone="danger" className="!px-2 !py-0.5 text-xs font-bold">{num(v.discount_percent)}٪</Badge> : null}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                         <span className="whitespace-nowrap font-bold tabular text-ok">{toman(v.price)}</span>

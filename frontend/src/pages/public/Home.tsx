@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import HeroSlider from "../../components/HeroSlider";
 import ProductCard, { type PublicProduct } from "../../components/ProductCard";
 import { Button, cx, Empty, ErrorBox } from "../../components/ui";
+import { num, toman } from "../../lib/format";
 import { ReportFab } from "../../layouts/PublicLayout";
 import { api, type Page } from "../../lib/api";
 import { useCounty } from "../../lib/prefs";
@@ -70,6 +71,7 @@ export default function Home() {
       </section>
 
       {!searching && <PromoButton />}
+      {!searching && <FeaturedStrip />}
 
       {!searching && (
         <nav aria-label="دسترسی سریع" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
@@ -178,6 +180,87 @@ function PromoButton() {
       </span>
       <ChevronLeft className="size-5 shrink-0 text-accent-ink sm:hidden" />
     </Link>
+  );
+}
+
+type StripProduct = {
+  id: number; name: string; image: string | null; price: number; old_price: number | null; discount_percent: number | null;
+  is_available: boolean; sold_out: boolean; variant_group?: string; weight_kg?: string | null;
+};
+
+/** نوار «تازه‌ترین کالاهای فروشگاه ویژه»؛ هر گروه چندوزنی یک کارت است و قیمت از کمترین وزن شروع می‌شود. */
+function FeaturedStrip() {
+  const store = useQuery({
+    queryKey: ["featured-store"],
+    queryFn: () => api.get<{ id: number; name: string } | null>("/public/featured-store/"),
+    staleTime: 300_000,
+  });
+  const id = store.data?.id;
+  const q = useQuery({
+    queryKey: ["featured-strip", id],
+    enabled: !!id,
+    staleTime: 120_000,
+    queryFn: () => api.get<StripProduct[]>(`/public/stores/${id}/shop/`, { ordering: "recent", limit: 60 }),
+  });
+  if (!id || !q.data) return null;
+  const seen = new Set<string>();
+  const groups = new Map<string, number>();
+  q.data.forEach((p) => { if (p.variant_group) groups.set(p.variant_group, (groups.get(p.variant_group) ?? 0) + 1); });
+  const items = q.data.filter((p) => {
+    if (p.sold_out) return false;
+    if (p.variant_group) { if (seen.has(p.variant_group)) return false; seen.add(p.variant_group); }
+    return true;
+  }).slice(0, 12);
+  if (!items.length) return null;
+  const to = `/s/${id}`;
+  return (
+    <section aria-label="تازه‌ترین کالاهای فروشگاه ویژه" className="-mx-4 overflow-hidden bg-brand sm:mx-0 sm:rounded-2xl">
+      <div className="flex items-stretch gap-3 p-3 sm:gap-4 sm:p-4">
+        <Link to={to} className="hidden w-44 shrink-0 flex-col items-center justify-center gap-4 px-2 text-center text-brand-ink md:flex">
+          <span className="grid size-16 place-items-center rounded-full bg-accent text-accent-ink"><Flame className="size-8" /></span>
+          <span className="text-lg font-extrabold leading-7">تازه‌ترین کالاهای<br />فروشگاه ویژه</span>
+          <span className="inline-flex h-10 items-center gap-1 rounded-lg bg-surface px-4 text-sm font-bold text-brand">مشاهده همه <ChevronLeft className="size-4" /></span>
+        </Link>
+        <div className="min-w-0 flex-1">
+          <div className="mb-2 flex items-center justify-between px-1 md:hidden">
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-brand-ink"><Flame className="size-5 text-accent" />تازه‌ترین کالاهای فروشگاه ویژه</h2>
+            <Link to={to} className="text-sm font-bold text-accent">مشاهده همه</Link>
+          </div>
+          <ul className="flex snap-x gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {items.map((p) => {
+              const multi = p.variant_group ? (groups.get(p.variant_group) ?? 1) > 1 : false;
+              const pct = p.discount_percent ?? 0;
+              const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
+              return (
+                <li key={p.id} className="w-40 shrink-0 snap-start sm:w-44">
+                  <Link to={to} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
+                    <span className="grid aspect-square place-items-center bg-surface-2">
+                      {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="size-full object-contain" /> : <Flame className="size-8 text-muted/40" />}
+                    </span>
+                    <span className="flex flex-1 flex-col gap-1.5 p-2.5">
+                      <span className="line-clamp-2 min-h-10 text-[13px] font-bold leading-5">{p.name}</span>
+                      <span className="mt-auto flex items-center justify-between gap-1">
+                        {pct > 0 && !multi ? <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-extrabold text-white">{num(pct)}٪</span> : <span />}
+                        {pct > 0 && !multi && p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
+                      </span>
+                      <span className="text-sm font-extrabold tabular text-brand">{multi ? "از " : ""}{toman(min)}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+            <li className="w-36 shrink-0 snap-start">
+              <Link to={to} className="grid h-full min-h-56 place-items-center rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
+                <span className="flex flex-col items-center gap-2 text-sm font-extrabold text-brand">
+                  <span className="grid size-12 place-items-center rounded-full bg-brand-soft"><ChevronLeft className="size-6" /></span>
+                  مشاهده همه
+                </span>
+              </Link>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
   );
 }
 

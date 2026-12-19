@@ -407,7 +407,11 @@ def public_shop(request, pk):
         qs = qs.filter(category_id=int(category))
     if q := request.query_params.get("q"):
         qs = qs.filter(name__icontains=q[:80])
-    return Response(ShopProductSerializer(qs[:300], many=True, context={"request": request}).data)
+    if request.query_params.get("ordering") == "recent":      # «تازه‌ترین‌ها» برای نوار صفحهٔ اصلی
+        qs = qs.filter(is_available=True).order_by("-created_at")
+    limit = request.query_params.get("limit", "")
+    cap = min(int(limit), 300) if limit.isdigit() and int(limit) > 0 else 300
+    return Response(ShopProductSerializer(qs[:cap], many=True, context={"request": request}).data)
 
 
 @api_view(["GET"])

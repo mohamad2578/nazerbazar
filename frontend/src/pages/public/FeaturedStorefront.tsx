@@ -282,6 +282,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                         <span className="whitespace-nowrap font-bold tabular text-ok">{toman(v.price)}</span>
                         {v.old_price && v.old_price > v.price && <s className="whitespace-nowrap text-[11px] text-muted tabular">{toman(v.old_price, false)}</s>}
                       </div>
+                      {kgOf(v) > 0 && <div className="mt-0.5 text-[11px] text-muted">قیمت هر کیلو: <b className="tabular text-text">{toman(Math.round(v.price / kgOf(v)))}</b></div>}
                       {v.per_user_limit != null && <div className="text-[10px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
                     </div>
                     <div className="w-28 shrink-0 sm:w-32">

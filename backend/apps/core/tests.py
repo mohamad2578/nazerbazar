@@ -1716,6 +1716,19 @@ class CourierTests(Base):
         self.assertEqual(r.status_code, 201, r.data)
         return r.data["id"], User.objects.get(mobile="09128880002")
 
+    def test_edit_courier_and_delete_without_history(self):
+        cid, cuser = self.make_courier()
+        r = self.mgr.patch(f"/api/couriers/{cid}/", {"first_name": "حسین", "last_name": "تازه", "mobile": "09128880099", "fee_per_delivery": 250_000}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual((r.data["name"], r.data["mobile"], r.data["fee_per_delivery"]), ("حسین تازه", "09128880099", 250_000))
+        self.assertEqual(self.mgr.patch(f"/api/couriers/{cid}/", {"mobile": self.citizen.mobile}, format="json").status_code, 400)   # شمارهٔ دیگری
+        self.assertEqual(self.mgr.patch(f"/api/couriers/{cid}/", {"mobile": "12"}, format="json").status_code, 400)
+        # بدون سابقه: حذف کامل؛ حساب کاربری می‌ماند
+        self.assertEqual(self.mgr.delete(f"/api/couriers/{cid}/").status_code, 204)
+        from apps.shop.commerce import Courier
+        self.assertFalse(Courier.objects.filter(pk=cid).exists())
+        self.assertTrue(User.objects.filter(mobile="09128880099").exists())
+
     def test_deactivate_rules_and_cancel_notifies_courier(self):
         cid, cuser = self.make_courier()
         o1, o2 = self.order(), self.order()
@@ -1727,7 +1740,8 @@ class CourierTests(Base):
         self.move(o2, "canceled")
         self.assertTrue(cuser.notifications.filter(title__contains="لغو شد").exists())
         self.client_for(cuser).post(f"/api/courier/orders/{o1}/deliver/")
-        self.assertEqual(self.mgr.delete(f"/api/couriers/{cid}/").status_code, 204)
+        gone = self.mgr.delete(f"/api/couriers/{cid}/")
+        self.assertEqual((gone.status_code, gone.data["deactivated"]), (200, True))           # سابقه دارد: فقط غیرفعال
         self.assertEqual(self.client_for(cuser).get("/api/courier/orders/").status_code, 403)  # دیگر پیک فعال نیست
         # سفارش بعدی بدون پیک می‌ماند و دوباره قابل ارسال به پیک دیگری است
         o3 = self.order()

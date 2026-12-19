@@ -25,6 +25,8 @@ class CourierSerializer(serializers.ModelSerializer):
 
     name = serializers.CharField(source="user.full_name", read_only=True)
     mobile = serializers.CharField(source="user.mobile", read_only=True)
+    first_name = serializers.CharField(source="user.first_name", read_only=True)
+    last_name = serializers.CharField(source="user.last_name", read_only=True)
     store_name = serializers.CharField(source="store.name", read_only=True)
     to_deliver = serializers.IntegerField(read_only=True, default=0)
     on_road = serializers.IntegerField(read_only=True, default=0)
@@ -35,7 +37,7 @@ class CourierSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Courier
-        fields = ["id", "name", "mobile", "store", "store_name", "is_active", "is_online", "fee_per_delivery", "to_deliver",
+        fields = ["id", "name", "first_name", "last_name", "mobile", "store", "store_name", "is_active", "is_online", "fee_per_delivery", "to_deliver",
                   "on_road", "delivered_today", "cash_on_hand", "fee_due"]
         read_only_fields = ["store"]
 
@@ -114,13 +116,31 @@ class CourierViewSet(ScopedModelViewSet):
         for f in ("first_name", "last_name"):
             if f in request.data:
                 setattr(u, f, str(request.data.get(f) or "").strip()[:80])
-        u.save(update_fields=["first_name", "last_name"])
+        fields = ["first_name", "last_name"]
+        if "mobile" in request.data:
+            from apps.accounts.models import User
+            from apps.core.utils import normalize_mobile
+
+            new = normalize_mobile(str(request.data.get("mobile") or ""))
+            if not new:
+                raise ValidationError({"mobile": "شماره موبایل پیک را درست وارد کنید."})
+            if new != u.mobile:
+                if User.objects.filter(mobile=new).exclude(pk=u.pk).exists():
+                    raise ValidationError({"mobile": "این شماره قبلا در سامانه ثبت شده است."})
+                u.mobile = new            # شماره ورود پیک عوض می‌شود؛ با شمارهٔ جدید وارد اپ پیک می‌شود
+                fields.append("mobile")
+        u.save(update_fields=fields)
         return Response(CourierSerializer(self.get_queryset().get(pk=courier.pk)).data)
 
     def destroy(self, request, *args, **kwargs):
-        """حذف پیک = غیرفعال‌سازی (سفارش‌های تحویل‌نگرفته از او برداشته می‌شود؛ اگر سفارش در مسیر دارد رد می‌شود)."""
-        courier_services.deactivate_courier(self.get_object())
-        return Response(status=204)
+        """حذف پیک: اگر هیچ سابقه‌ای (سفارش یا تسویه) ندارد کاملا حذف می‌شود (حساب کاربری‌اش می‌ماند)؛
+        وگرنه برای حفظ سابقهٔ تحویل و حساب، فقط غیرفعال می‌شود (سفارش‌های تحویل‌نگرفته از او برداشته می‌شود؛ سفارش در مسیر = رد)."""
+        courier = self.get_object()
+        courier_services.deactivate_courier(courier)
+        if not courier.orders.exists() and not courier.settlements.exists():
+            courier.delete()
+            return Response(status=204)
+        return Response({"deactivated": True, "detail": "این پیک سابقهٔ تحویل یا تسویه دارد؛ برای حفظ حساب‌ها فقط غیرفعال شد."})
 
     @action(detail=True, methods=["post"])
     def password(self, request, pk=None):

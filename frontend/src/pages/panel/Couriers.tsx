@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, MapPin, PackageCheck, Phone, Plus, Send, UserX } from "lucide-react";
+import { Bike, MapPin, PackageCheck, Pencil, Phone, Plus, Send, Trash2, UserX } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, cx, Empty, Field, Input, Loading, PageHeader, PriceInput, Select, Sheet, useToast } from "../../components/ui";
 import { api, fieldErrors, type Page } from "../../lib/api";
@@ -11,7 +11,7 @@ import { ago, dateTime, num, telLink, toman, toToman } from "../../lib/format";
 import { ORDER_TONE, type OrderT } from "../../lib/orders";
 
 type CourierT = {
-  id: number; name: string; mobile: string; is_active: boolean; is_online: boolean; fee_per_delivery: number; to_deliver: number; on_road: number;
+  id: number; name: string; first_name?: string; last_name?: string; mobile: string; is_active: boolean; is_online: boolean; fee_per_delivery: number; to_deliver: number; on_road: number;
   delivered_today: number; cash_on_hand: number; fee_due: number;
 };
 
@@ -26,6 +26,7 @@ export default function Couriers() {
   const [picked, setPicked] = useState<number[]>([]);
   const [courierId, setCourierId] = useState("");
   const [account, setAccount] = useState<CourierT | null>(null);
+  const [editing, setEditing] = useState<CourierT | null>(null);
   const couriers = useQuery({ queryKey: ["couriers"], queryFn: () => api.get<CourierT[]>("/couriers/") });
   const orders = useQuery({
     queryKey: ["courier-orders-mgr"],
@@ -45,6 +46,12 @@ export default function Couriers() {
   const toggle = useMutation({
     mutationFn: (c: CourierT) => api.patch(`/couriers/${c.id}/`, { is_active: !c.is_active }),
     onSuccess: refresh,
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+
+  const remove = useMutation({
+    mutationFn: (c: CourierT) => api.del<{ deactivated?: boolean; detail?: string } | undefined>(`/couriers/${c.id}/`),
+    onSuccess: (r) => { toast(r?.deactivated ? (r.detail ?? "پیک غیرفعال شد") : "پیک حذف شد"); refresh(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
 
@@ -75,6 +82,7 @@ export default function Couriers() {
                     <div className="flex items-center gap-1.5 font-medium"><Bike className="size-4 text-brand" /> {c.name || "—"} {!c.is_active ? <Badge>غیرفعال</Badge> : c.is_online ? <Badge tone="ok">آنلاین</Badge> : <Badge tone="warn">آفلاین</Badge>}</div>
                     <a href={telLink(c.mobile)} className="mt-0.5 inline-flex items-center gap-1 text-xs text-brand" dir="ltr"><Phone className="size-3" /> {c.mobile}</a>
                   </div>
+                  {canManage && <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} onClick={() => setEditing(c)}>ویرایش</Button>}
                   {canManage && <Button size="sm" variant="ghost" className="text-danger" icon={<UserX className="size-4" />} loading={toggle.isPending}
                     onClick={() => (c.is_active ? confirm(`«${c.name || c.mobile}» غیرفعال شود؟ سفارش‌های تحویل‌نگرفته‌اش بدون پیک می‌ماند.`) : true) && toggle.mutate(c)}>
                     {c.is_active ? "غیرفعال‌سازی" : "فعال‌سازی"}
@@ -89,7 +97,11 @@ export default function Couriers() {
                   <span>کارمزد هر تحویل: <b className="text-ink">{toman(c.fee_per_delivery, false)}</b></span>
                   <span>نقد دردست: <b className={c.cash_on_hand ? "text-warn" : "text-ink"}>{toman(c.cash_on_hand, false)}</b> · کارمزد معوق: <b className={c.fee_due ? "text-warn" : "text-ink"}>{toman(c.fee_due, false)}</b></span>
                 </div>
-                <Button className="mt-2" size="sm" variant="secondary" onClick={() => setAccount(c)}>حساب و تسویه پیک</Button>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setAccount(c)}>حساب و تسویه پیک</Button>
+                  {canManage && <Button size="sm" variant="ghost" className="mr-auto text-danger" icon={<Trash2 className="size-4" />} loading={remove.isPending && remove.variables?.id === c.id}
+                    onClick={() => confirm(`«${c.name || c.mobile}» حذف شود؟\nاگر سابقهٔ تحویل یا تسویه نداشته باشد کاملا حذف می‌شود؛ وگرنه برای حفظ حساب‌ها فقط غیرفعال می‌شود.`) && remove.mutate(c)}>حذف پیک</Button>}
+                </div>
               </Card>
             ))}
           </div>
@@ -144,6 +156,7 @@ export default function Couriers() {
       </section>
 
       {account && <AccountSheet courier={account} canManage={canManage} canSettle={canSettle} onClose={() => setAccount(null)} onChanged={refresh} />}
+      {editing && <CourierEdit courier={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />}
       {adding && <CourierForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); refresh(); }} />}
     </div>
   );
@@ -177,6 +190,32 @@ function CourierForm({ onClose, onDone }: { onClose: () => void; onDone: () => v
         </Field>
         <Field label="نام"><Input value={f.first_name} onChange={set("first_name")} /></Field>
         <Field label="نام خانوادگی"><Input value={f.last_name} onChange={set("last_name")} /></Field>
+      </div>
+      {m.error && !Object.keys(err).length && <p className="mt-3 text-sm text-danger">{(m.error as Error).message}</p>}
+    </Sheet>
+  );
+}
+
+/** ویرایش مشخصات پیک: نام، موبایل ورود و کارمزد هر تحویل. */
+function CourierEdit({ courier, onClose, onDone }: { courier: CourierT; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ first_name: courier.first_name ?? "", last_name: courier.last_name ?? "", mobile: courier.mobile, fee: String(toToman(courier.fee_per_delivery) ?? 0) });
+  const m = useMutation({
+    mutationFn: () => api.patch(`/couriers/${courier.id}/`, { first_name: f.first_name, last_name: f.last_name, mobile: f.mobile, fee_per_delivery: toIntRial(f.fee) }),
+    onSuccess: () => { toast("مشخصات پیک ذخیره شد"); onDone(); },
+  });
+  const err = fieldErrors(m.error);
+  const set = (k: "first_name" | "last_name" | "mobile") => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Sheet open onClose={onClose} title={`ویرایش ${courier.name || courier.mobile}`}
+      footer={<Button className="w-full" loading={m.isPending} disabled={!f.mobile} onClick={() => m.mutate()}>ذخیره</Button>}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="نام" error={err.first_name}><Input value={f.first_name} onChange={set("first_name")} /></Field>
+        <Field label="نام خانوادگی" error={err.last_name}><Input value={f.last_name} onChange={set("last_name")} /></Field>
+        <Field label="موبایل پیک" error={err.mobile} className="sm:col-span-2" hint="پیک با همین شماره وارد اپلیکیشن پیک می‌شود؛ با تغییر آن، ورود با شمارهٔ جدید انجام می‌شود.">
+          <Input value={f.mobile} onChange={set("mobile")} dir="ltr" inputMode="numeric" className="text-left" />
+        </Field>
+        <Field label="کارمزد هر تحویل" className="sm:col-span-2" hint="برای تحویل‌های بعدی اعمال می‌شود"><PriceInput value={f.fee} onChange={(v) => setF({ ...f, fee: v })} /></Field>
       </div>
       {m.error && !Object.keys(err).length && <p className="mt-3 text-sm text-danger">{(m.error as Error).message}</p>}
     </Sheet>

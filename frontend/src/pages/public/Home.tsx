@@ -236,7 +236,7 @@ function FeaturedStrip() {
   const to = `/s/${id}`;
   return (
     <section aria-label="تازه‌ترین کالاهای فروشگاه ویژه" className="-mx-4 overflow-hidden bg-brand sm:mx-0 sm:rounded-2xl">
-      <div className="flex items-stretch gap-3 p-3 sm:gap-4 sm:p-4">
+      <div className="flex items-stretch gap-3 px-3 py-2.5 sm:gap-4 sm:p-4">
         <Link to={to} className="hidden w-44 shrink-0 flex-col items-center justify-center gap-4 px-2 text-center text-brand-ink md:flex">
           <span className="grid size-16 place-items-center rounded-full bg-accent text-accent-ink"><Flame className="size-8" /></span>
           <span className="text-lg font-extrabold leading-7">تازه‌ترین کالاهای<br />فروشگاه ویژه</span>
@@ -256,13 +256,13 @@ function FeaturedStrip() {
               const pct = p.discount_percent ?? 0;
               const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
               return (
-                <li key={p.id} className="w-40 shrink-0 snap-start sm:w-44">
+                <li key={p.id} className="w-36 shrink-0 snap-start sm:w-44">
                   <Link to={to} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-shadow hover:shadow-lg">
-                    <span className="relative grid h-36 place-items-center bg-white sm:h-40">
+                    <span className="relative grid h-24 place-items-center bg-white sm:h-40">
                       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-contain p-2" /> : <Flame className="size-8 text-muted/40" />}
                     </span>
-                    <span className="flex flex-1 flex-col gap-1.5 p-2.5">
-                      <span className="line-clamp-2 min-h-10 text-[13px] font-bold leading-5">{p.name}</span>
+                    <span className="flex flex-1 flex-col gap-1 p-2 sm:gap-1.5 sm:p-2.5">
+                      <span className="line-clamp-2 min-h-9 text-xs font-bold leading-[18px] sm:min-h-10 sm:text-[13px] sm:leading-5">{p.name}</span>
                       <span className="mt-auto flex items-center justify-between gap-1">
                         {pct > 0 && !multi ? <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-extrabold text-white">{num(pct)}٪</span> : <span />}
                         {pct > 0 && !multi && p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
@@ -274,7 +274,7 @@ function FeaturedStrip() {
               );
             })}
             <li className="w-36 shrink-0 snap-start">
-              <Link to={to} className="grid h-full min-h-52 place-items-center rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
+              <Link to={to} className="grid h-full min-h-40 place-items-center sm:min-h-52 rounded-xl bg-surface p-3 text-center transition-colors hover:bg-brand-soft">
                 <span className="flex flex-col items-center gap-2 text-sm font-extrabold text-brand">
                   <span className="grid size-12 place-items-center rounded-full bg-brand-soft"><ChevronLeft className="size-6" /></span>
                   مشاهده همه

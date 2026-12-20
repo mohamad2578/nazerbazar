@@ -27,8 +27,8 @@ export default function Inventory() {
   const { user } = useAuth();
   const seeCost = canSeeCost(user);
   const canPrice = inUnits(user, ["sales"]);
-  const [q, setQ] = useState("");
   const [sp] = useSearchParams();
+  const [q, setQ] = useState(sp.get("q") ?? "");
   const [status, setStatus] = useState(sp.get("status") ?? "");
   const [sel, setSel] = useState<Row | null>(null);
   const canDefine = inUnits(user, ["purchasing"]);

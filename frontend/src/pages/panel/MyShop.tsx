@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Eye, EyeOff, Gift, Info, Package, Pencil, Plus, Search, Store as StoreIcon, Tags, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import ImageUpload from "../../components/ImageUpload";
 import { Badge, Button, Card, cx, Empty, ErrorBox, Field, Input, Loading, PageHeader, PriceInput, Segmented, Select, Sheet, Textarea, useToast } from "../../components/ui";
 import { api, fieldErrors, type Page } from "../../lib/api";
@@ -28,6 +28,8 @@ export default function MyShop() {
   const { user } = useAuth();
   const store = user!.store;
   const featured = !!store?.is_featured;
+  const nav = useNavigate();
+  const goInventory = (name: string) => nav(`/panel/erp/inventory?q=${encodeURIComponent(name)}`);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<ShopProductT | "new" | null>(null);
@@ -140,7 +142,7 @@ export default function MyShop() {
                       {featured && unitOf(user!) !== "purchasing" ? <Button size="sm" variant="soft" icon={<Plus className="size-4" />} title="افزودن وزن دیگر به همین کالا (یا تبدیل آن به کالای چندوزنی)" onClick={() => setAddTo(p)}>وزن دیگر</Button> : null}
                       <Button size="sm" variant="ghost" aria-label={p.is_active ? "پنهان کردن" : "نمایش"} title={p.is_active ? "پنهان کردن از فروشگاه" : "نمایش در فروشگاه"}
                         icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)} />
-                      <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
+                      <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => featured ? goInventory(p.name) : confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
                     </div>
                   </div>
                 </div>
@@ -179,6 +181,8 @@ function VariantCard({ g, featured, canAdd, onEdit, onAdd, toggle, del }: {
   g: ShopProductT[]; featured: boolean; canAdd: boolean; onEdit: (p: ShopProductT) => void; onAdd: (p: ShopProductT) => void;
   toggle: { mutate: (p: ShopProductT) => void }; del: { mutate: (id: number) => void };
 }) {
+  const nav = useNavigate();
+  const goInventory = (name: string) => nav(`/panel/erp/inventory?q=${encodeURIComponent(name)}`);
   const first = g[0];
   const img = g.find((x) => x.image)?.image;
   const allHidden = g.every((x) => !x.is_active);
@@ -235,7 +239,7 @@ function VariantCard({ g, featured, canAdd, onEdit, onAdd, toggle, del }: {
                   <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} onClick={() => onEdit(p)}>ویرایش</Button>
                   <Button size="sm" variant={p.is_active ? "ghost" : "soft"} title={p.is_active ? "الان برای مشتری نمایش داده می‌شود؛ بزنید تا پنهان شود" : "الان برای مشتری پنهان است؛ بزنید تا نمایش داده شود"}
                     icon={p.is_active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} onClick={() => toggle.mutate(p)}>{p.is_active ? "عدم نمایش" : "نمایش"}</Button>
-                  <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
+                  <Button size="sm" variant="ghost" className="text-danger" aria-label="حذف" icon={<Trash2 className="size-4" />} onClick={() => featured ? goInventory(p.name) : confirm(`«${p.name}» حذف شود؟`) && del.mutate(p.id)} />
                 </div>
               </li>
             );

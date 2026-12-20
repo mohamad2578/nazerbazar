@@ -5,7 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { Badge, cx, ErrorBox, Loading } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
-import { baseName, kgOf, labelOf, type Product, Stepper } from "./FeaturedStorefront";
+import { baseName, capNote, capOf, kgOf, labelOf, type Product, Stepper } from "./FeaturedStorefront";
 
 /** صفحهٔ کامل یک کالای فروشگاه ویژه: عکس بزرگ، توضیح، وزن‌ها با قیمت هر کیلو و کالاهای مشابه. سبد همان سبد فروشگاه است (sessionStorage). */
 export default function ProductPage() {
@@ -65,7 +65,7 @@ export default function ProductPage() {
             {variants.map((v) => {
               const out = v.sold_out || !v.is_available;
               const qty = cart[`p${v.id}`] ?? 0;
-              const reached = v.per_user_limit != null && qty >= v.per_user_limit;
+              const reached = capOf(v) != null && qty >= capOf(v)!;
               const kg = kgOf(v);
               return (
                 <li key={v.id} className={cx("rounded-xl border border-line bg-surface p-3", out && "opacity-60")}>
@@ -73,7 +73,7 @@ export default function ProductPage() {
                     <div className="min-w-0">
                       <div className="text-sm font-bold">{multi ? labelOf(v) : `هر ${v.unit_display}`}</div>
                       {kg > 0 && <div className="text-[11px] text-muted">قیمت هر کیلو: {toman(Math.round(v.price / kg))}</div>}
-                      {v.per_user_limit != null && <div className="text-[11px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
+                      {capNote(v) && <div className="text-[11px] text-warn">{capNote(v)}</div>}
                     </div>
                     <div className="shrink-0 text-left">
                       {v.old_price && v.old_price > v.price && <div className="flex items-center justify-end gap-1.5 text-[11px] text-muted"><s className="tabular">{toman(v.old_price, false)}</s>{v.discount_percent ? <b className="rounded-full bg-danger px-1.5 py-0.5 text-[11px] text-white">{num(v.discount_percent)}٪</b> : null}</div>}

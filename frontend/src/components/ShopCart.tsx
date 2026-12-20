@@ -153,7 +153,7 @@ export default function ShopCart({
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
-  const wallet = useQuery({ queryKey: ["wallet"], queryFn: () => api.get<{ balance: number }>("/wallet/"), enabled: !!user && open && !featured });
+  const wallet = useQuery({ queryKey: ["wallet"], queryFn: () => api.get<{ balance: number }>("/wallet/"), enabled: !!user && open });
   const count = lines.reduce((s, l) => s + l.qty, 0);
   const cartTotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   // کد تخفیف (فقط فروشگاه ویژه): پیش‌نمایش از سرور؛ اگر سبد عوض شود دوباره باید اعمال شود
@@ -270,7 +270,7 @@ export default function ShopCart({
                   {l.name}
                 </div>
                 <div className="text-xs text-muted">{toman(l.price)}{l.unit_display && ` / ${l.unit_display}`}</div>
-                {l.max != null && <div className="text-[11px] text-warn">حداکثر {num(l.max)} عدد برای هر نفر (کمتر هم می‌توانید بخرید)</div>}
+                {l.max != null && <div className="text-[11px] text-warn">حداکثر {num(l.max)} عدد قابل خرید است (کمتر هم می‌توانید بخرید)</div>}
               </div>
               <div className="flex items-center gap-1.5">
                 <button onClick={() => setQty(l.key, l.qty - 1)} className="grid size-8 place-items-center rounded-lg bg-surface-2" aria-label="کمتر">
@@ -361,10 +361,26 @@ export default function ShopCart({
             )}
             {featured && f.delivery === "delivery" && <SlotPicker storeId={storeId} value={slot} onChange={setSlot} error={err.delivery_slot} />}
             {featured ? (
-              <div className="flex items-center gap-2 rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand sm:col-span-2">
-                <CreditCard className="size-5 shrink-0" />
-                <span>سفارش‌های طرح ویژه با <b>پیک</b> ارسال می‌شود و پرداخت فقط به‌صورت <b>اینترنتی</b> (درگاه بانکی) است.</span>
-              </div>
+              <Field label="روش پرداخت" className="sm:col-span-2" error={err.payment_method}>
+                <p className="mb-2 text-xs leading-6 text-muted">سفارش‌های طرح ویژه با <b>پیک</b> ارسال می‌شود؛ پرداخت اینترنتی یا از کیف پول است.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAYMENTS.filter((x) => x.value !== "cash").map(({ value, label, sub, icon: Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setF({ ...f, payment_method: value })}
+                      className={cx("flex flex-col items-center gap-1 rounded-xl border px-1 py-2.5 text-xs", f.payment_method === value ? "border-brand bg-brand-soft text-brand" : "border-line")}
+                    >
+                      <Icon className="size-5" />
+                      <span className="font-medium">{label}</span>
+                      <span className="text-[10px] text-muted">{value === "wallet" ? (wallet.data ? toman(balance) : "موجودی…") : sub}</span>
+                    </button>
+                  ))}
+                </div>
+                {walletShort && (
+                  <p className="mt-2 text-xs text-danger">موجودی کیف پول کافی نیست. از «حساب من» کیف پول را شارژ کنید یا پرداخت اینترنتی را انتخاب کنید.</p>
+                )}
+              </Field>
             ) : (
             <Field label="روش پرداخت" className="sm:col-span-2" error={err.payment_method}>
               <div className="grid grid-cols-3 gap-2">

@@ -33,7 +33,7 @@ export default function Inventory() {
   const [sel, setSel] = useState<Row | null>(null);
   const canDefine = inUnits(user, ["purchasing"]);
   const [newProduct, setNewProduct] = useState(false);
-  const canDeleteRow = !!user && (user.store?.unit === "manager" || (user.store?.unit === "purchasing" && !!user.store?.is_head));
+  const canDeleteRow = !!user && (user.store?.unit === "manager" || ((user.store?.unit === "purchasing" || user.store?.unit === "sales") && !!user.store?.is_head));
   const [deleting, setDeleting] = useState<Row | null>(null);
   const qc = useQueryClient();
   const clientOnly = status === "unpriced" || status === "unpublished";
@@ -218,7 +218,7 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
       refresh(); qc.invalidateQueries({ queryKey: ["workbench"] }); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
-  const canDelete = !!user && (user.store?.unit === "manager" || (user.store?.unit === "purchasing" && !!user.store?.is_head));
+  const canDelete = !!user && (user.store?.unit === "manager" || ((user.store?.unit === "purchasing" || user.store?.unit === "sales") && !!user.store?.is_head));
   const [delOpen, setDelOpen] = useState(false);
   const [delReason, setDelReason] = useState("");
   const del = useMutation({

@@ -998,7 +998,7 @@ class StaffUnitTests(Base):
         fresh = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "بی‌سابقه", "price": 0, "stock": 0}, format="json").data["id"]
         url = f"/api/erp/inventory/{fresh}/"
         self.assertEqual(self.c(self.u["purchasing"]).delete(url, {}, format="json").status_code, 400)        # دلیل لازم
-        self.assertEqual(self.c(self.u["sales"]).delete(url, {"reason": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["warehouse"]).delete(url, {"reason": "x"}, format="json").status_code, 403)
         r = self.c(self.u["purchasing"]).delete(url, {"reason": "اشتباه تعریف شد"}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         self.assertFalse(ShopProduct.objects.filter(pk=fresh).exists())

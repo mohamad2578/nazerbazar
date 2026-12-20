@@ -10,7 +10,7 @@ import { num, toman } from "../../lib/format";
 export type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
-  per_user_limit: number | null; price_per_kg?: number | null; weight_kg?: string | null;
+  per_user_limit: number | null; max_qty?: number | null; price_per_kg?: number | null; weight_kg?: string | null;
   variant_group?: string; variant_label?: string; category?: number | null; category_name?: string;
 };
 type Bundle = {
@@ -97,7 +97,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
       const id = Number(key.slice(1));
       if (key[0] === "p") {
         const p = items.find((x) => x.id === id);
-        if (p) out.push({ key, kind: "product", id, name: p.name, price: p.price, unit_display: p.unit_display, image: p.image, qty, max: p.per_user_limit });
+        if (p) out.push({ key, kind: "product", id, name: p.name, price: p.price, unit_display: p.unit_display, image: p.image, qty, max: capOf(p) });
       } else {
         const b = packs.find((x) => x.id === id);
         if (b) out.push({ key, kind: "bundle", id, name: b.title, price: b.price, unit_display: "", image: b.image, qty });
@@ -227,7 +227,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
               }
               const out = p.sold_out || !p.is_available;
               const qty = cart[`p${p.id}`] ?? 0;
-              const reached = p.per_user_limit != null && qty >= p.per_user_limit;
+              const reached = capOf(p) != null && qty >= capOf(p)!;
               return (
                 <Card key={p.id} id={`shop-p-${p.id}`} className={cx("flex scroll-mt-24 gap-3 p-3 transition-shadow", out && "opacity-70", flash === p.id && "ring-2 ring-accent")}>
                   <Link to={`/s/${storeId}/shop/p/${p.id}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-white sm:size-28" aria-label={p.name}>
@@ -247,7 +247,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                       )}
                       <div className="font-bold tabular text-ok">{toman(p.price)}</div>
                     </div>
-                    {p.per_user_limit != null && <div className="mt-0.5 text-[10px] text-warn">حداکثر {num(p.per_user_limit)} عدد برای هر نفر</div>}
+                    {capNote(p) && <div className="mt-0.5 text-[10px] text-warn">{capNote(p)}</div>}
                     <div className="mt-auto pt-2">
                       {out ? (
                         <div className="grid h-9 place-items-center rounded-xl bg-surface-2 text-xs text-muted">ناموجود</div>
@@ -285,7 +285,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
               {vs.map((v) => {
                 const vout = v.sold_out || !v.is_available;
                 const vq = cart[`p${v.id}`] ?? 0;
-                const vreached = v.per_user_limit != null && vq >= v.per_user_limit;
+                const vreached = capOf(v) != null && vq >= capOf(v)!;
                 return (
                   <li key={v.id} className={cx("flex items-center gap-3 px-3 py-2.5", vout && "opacity-60")}>
                     <div className="min-w-0 flex-1">
@@ -298,7 +298,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                         {v.old_price && v.old_price > v.price && <s className="whitespace-nowrap text-[11px] text-muted tabular">{toman(v.old_price, false)}</s>}
                       </div>
                       {kgOf(v) > 0 && <div className="mt-0.5 text-[11px] text-muted">قیمت هر کیلو: <b className="tabular text-text">{toman(Math.round(v.price / kgOf(v)))}</b></div>}
-                      {v.per_user_limit != null && <div className="text-[10px] text-warn">حداکثر {num(v.per_user_limit)} عدد برای هر نفر</div>}
+                      {capNote(v) && <div className="text-[10px] text-warn">{capNote(v)}</div>}
                     </div>
                     <div className="w-28 shrink-0 sm:w-32">
                       {vout ? <div className="grid h-9 place-items-center rounded-lg bg-surface-2 text-xs text-muted">ناموجود</div>
@@ -318,6 +318,14 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
     </div>
   );
 }
+
+/** سقف تعداد در سبد: کمینهٔ موجودی انبار و سقف هر کاربر (سرور محاسبه می‌کند). */
+export const capOf = (p: Pick<Product, "max_qty" | "per_user_limit">): number | null => p.max_qty !== undefined ? p.max_qty : p.per_user_limit;
+export const capNote = (p: Pick<Product, "max_qty" | "per_user_limit">): string => {
+  const cap = capOf(p);
+  if (cap == null) return "";
+  return p.per_user_limit != null && cap === p.per_user_limit ? `حداکثر ${num(cap)} عدد برای هر نفر` : `فقط ${num(cap)} عدد موجود است`;
+};
 
 export function Stepper({ qty, onChange, max, full }: { qty: number; onChange: (q: number) => void; max?: number; full?: boolean }) {
   return (

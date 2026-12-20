@@ -180,9 +180,9 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
     if method not in Order.Payment.values:
         raise ValidationError({"payment_method": "روش پرداخت نامعتبر است."})
     if store.is_featured:
-        # فروشگاه ویژه فقط با پرداخت اینترنتی و ارسال با پیک می‌فروشد
-        if method != Order.Payment.ONLINE:
-            raise ValidationError({"payment_method": "خرید از فروشگاه ویژه فقط با پرداخت اینترنتی انجام می‌شود."})
+        # فروشگاه ویژه با پرداخت اینترنتی یا کیف پول و ارسال با پیک می‌فروشد
+        if method not in (Order.Payment.ONLINE, Order.Payment.WALLET):
+            raise ValidationError({"payment_method": "خرید از فروشگاه ویژه با پرداخت اینترنتی یا کیف پول انجام می‌شود."})
         if delivery != Order.Delivery.DELIVERY:
             raise ValidationError({"delivery": "سفارش‌های فروشگاه ویژه فقط با پیک ارسال می‌شود."})
 

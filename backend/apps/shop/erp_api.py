@@ -190,11 +190,11 @@ def _update_product(request, store, p):
 
 
 def _delete_product(request, store, p):
-    """حذف کالا از انبار: فقط سرپرست خرید یا مدیر. کالای بی‌سابقه پاک می‌شود؛ کالای دارای سابقه (خرید، سفارش، حرکت انبار)
+    """حذف کالا: فقط سرپرست خرید، سرپرست فروش یا مدیر. کالای بی‌سابقه پاک می‌شود؛ کالای دارای سابقه (خرید، سفارش، حرکت انبار)
     پس از صفر شدن موجودی (با ثبت در دفتر انبار) از انبار و فرم‌ها بیرون می‌رود و سابقه‌اش در گزارش‌ها می‌ماند."""
     me = staff.unit_of(request.user, store)
-    if not (me == staff.MANAGER or (me == staff.U.PURCHASING and staff.is_head(request.user))):
-        raise PermissionDenied("حذف کالا از انبار فقط با سرپرست واحد خرید یا مدیر فروشگاه است.")
+    if not (me == staff.MANAGER or (me in (staff.U.PURCHASING, staff.U.SALES) and staff.is_head(request.user))):
+        raise PermissionDenied("حذف کالا فقط با سرپرست واحد خرید، سرپرست فروش یا مدیر فروشگاه است.")
     reason = str(request.data.get("reason") or "").strip()
     if not reason:
         raise ValidationError({"reason": "دلیل حذف را بنویسید."})

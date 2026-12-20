@@ -71,6 +71,7 @@ class ShopProductSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     union_name = serializers.CharField(source="store.union.name", read_only=True, default="")
     sold_out = serializers.BooleanField(read_only=True)
+    max_qty = serializers.SerializerMethodField()
     base_product_name = serializers.CharField(source="base_product.name", read_only=True, default="")
 
     class Meta:
@@ -80,11 +81,16 @@ class ShopProductSerializer(serializers.ModelSerializer):
             "price", "old_price", "discount_percent", "unit", "unit_display", "brand",
             "is_available", "is_active", "order", "created_at",
             "status", "status_display", "reviewed_at", "review_note", "is_special",
-            "stock", "per_user_limit", "sold_out", "sku", "min_stock", "shelf", "cost_price", "price_per_kg", "weight_kg",
+            "stock", "per_user_limit", "sold_out", "max_qty", "sku", "min_stock", "shelf", "cost_price", "price_per_kg", "weight_kg",
             "variant_group", "variant_label", "base_product", "base_qty", "base_product_name",
         ]
         # قیمت تمام‌شده فقط از فاکتور خرید به‌روز می‌شود
         read_only_fields = ["store", "status", "reviewed_at", "review_note", "cost_price"]
+
+    def get_max_qty(self, obj):
+        """بیشترین تعدادی که مشتری می‌تواند در سبد بگذارد: کمینهٔ موجودی قابل فروش و سقف هر کاربر (None = بدون سقف)."""
+        caps = [c for c in (obj.available_units, obj.per_user_limit) if c is not None]
+        return max(0, min(caps)) if caps else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

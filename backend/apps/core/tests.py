@@ -1606,10 +1606,51 @@ class FeaturedShopTests(Base):
         self.assertEqual(self.order().status_code, 400)           # کالای تاییدنشده قابل سفارش نیست
         self.assertEqual(APIClient().get(f"/api/public/stores/{self.fstore.pk}/bundles/").data, [])
 
-    def test_featured_store_accepts_only_online_payment_and_courier_delivery(self):
-        for extra in ({"payment_method": "cash"}, {"payment_method": "wallet"}, {"delivery": "pickup"}):
+    def test_featured_store_accepts_online_or_wallet_payment_and_courier_delivery(self):
+        for extra in ({"payment_method": "cash"}, {"delivery": "pickup"}):
             self.assertEqual(self.order(**extra).status_code, 400, extra)
         self.assertEqual(self.order().status_code, 201)
+
+    def test_featured_store_wallet_payment(self):
+        from apps.shop import wallet
+        from apps.shop.commerce import WalletTx
+        from apps.shop.orders import Order
+
+        self.assertEqual(self.order(payment_method="wallet").status_code, 400)             # موجودی ندارد
+        self.assertEqual(Order.objects.filter(customer=self.buyer, payment_method="wallet").count(), 0)   # سفارش نیمه‌کاره نمی‌ماند
+        wallet.credit(self.buyer, 100_000_000, WalletTx.Kind.ADMIN, "شارژ آزمایشی")
+        r = self.order(payment_method="wallet")
+        self.assertEqual(r.status_code, 201, r.data)
+        o = Order.objects.get(pk=r.data["id"])
+        self.assertEqual((o.payment_status, o.status), ("paid", "new"))
+        self.assertEqual(wallet.get_wallet(self.buyer).balance, 100_000_000 - o.total)
+
+    def test_public_max_qty_follows_stock_and_user_limit(self):
+        self.rice.stock, self.rice.per_user_limit = 6, None
+        self.rice.save()
+        row = lambda: next(x for x in APIClient().get(f"/api/public/stores/{self.fstore.pk}/shop/").data if x["id"] == self.rice.pk)
+        self.assertEqual(row()["max_qty"], 6)
+        self.rice.per_user_limit = 3
+        self.rice.save()
+        self.assertEqual(row()["max_qty"], 3)
+        self.rice.stock, self.rice.per_user_limit = None, None
+        self.rice.save()
+        self.assertIsNone(row()["max_qty"])
+
+    def test_sales_head_can_delete_a_product(self):
+        from apps.shop.erp import StoreStaff
+        from apps.shop.models import ShopProduct
+
+        head = User.objects.create_user("09127779001", role=Role.STORE, first_name="فروش")
+        StoreStaff.objects.create(store=self.fstore, user=head, unit="sales", is_head=True)
+        emp = User.objects.create_user("09127779002", role=Role.STORE, first_name="کارمند")
+        StoreStaff.objects.create(store=self.fstore, user=emp, unit="sales")
+        p = ShopProduct.objects.create(store=self.fstore, name="موقت", price=1_000_000, status="approved")
+        self.assertEqual(self.client_for(emp).delete(f"/api/erp/inventory/{p.pk}/", {"reason": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.client_for(head).delete(f"/api/erp/inventory/{p.pk}/", {}, format="json").status_code, 400)      # دلیل لازم است
+        r = self.client_for(head).delete(f"/api/erp/inventory/{p.pk}/", {"reason": "اشتباه تعریف شد"}, format="json")
+        self.assertEqual((r.status_code, r.data["deleted"]), (200, True))
+        self.assertFalse(ShopProduct.objects.filter(pk=p.pk).exists())
 
     def test_featured_courier_delivery_requires_map_location(self):
         r = self.order(lat=None, lng=None)

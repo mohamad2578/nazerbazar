@@ -485,6 +485,43 @@ class StaffUnitTests(Base):
             self.assertLessEqual(max(img.size), 1600)
         s.image.storage.delete(s.image.name)
 
+    def test_wallet_refund_flow(self):
+        from apps.shop import wallet
+        from apps.shop.commerce import WalletRefund, WalletTx
+
+        wallet.credit(self.buyer, 50_000_000, WalletTx.Kind.ADMIN, "شارژ آزمایشی")           # ۵ میلیون تومان
+        sales, acct = self.c(self.u["sales"]), self.c(self.u["accounting"])
+        body = {"mobile": self.buyer.mobile, "amount": 3_000_000, "destination": "IR062960000000100324200001", "reason": "درخواست مشتری"}
+        # فقط سرپرست فروش/مدیر؛ حسابداری و کارمند نه
+        self.assertEqual(acct.post("/api/wallet-refunds/create/", body, format="json").status_code, 403)
+        self.assertEqual(self.c(self.wh_emp).post("/api/wallet-refunds/create/", body, format="json").status_code, 403)
+        self.assertEqual(sales.get("/api/wallet-refunds/lookup/", {"mobile": self.buyer.mobile}).data["balance"], 50_000_000)
+        # اعتبارسنجی: مبلغ بیش از موجودی، کمتر از حداقل، شبا نامعتبر
+        self.assertEqual(sales.post("/api/wallet-refunds/create/", {**body, "amount": 9_000_000}, format="json").status_code, 400)
+        self.assertEqual(sales.post("/api/wallet-refunds/create/", {**body, "amount": 500}, format="json").status_code, 400)
+        self.assertEqual(sales.post("/api/wallet-refunds/create/", {**body, "destination": "12"}, format="json").status_code, 400)
+        self.assertEqual(wallet.get_wallet(self.buyer).balance, 50_000_000)
+        r = sales.post("/api/wallet-refunds/create/", body, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(wallet.get_wallet(self.buyer).balance, 20_000_000)             # فوری کم شد
+        rid = r.data["id"]
+        # حسابداری فهرست را می‌بیند ولی تغییر نمی‌دهد
+        lst = acct.get("/api/wallet-refunds/")
+        self.assertEqual((lst.status_code, lst.data["can_write"], len(lst.data["results"])), (200, False, 1))
+        self.assertEqual(acct.post(f"/api/wallet-refunds/{rid}/pay/", {"tracking_code": "1"}, format="json").status_code, 403)
+        # واریز بدون کد پیگیری رد می‌شود؛ با کد ثبت می‌شود و دوباره قابل تغییر نیست
+        self.assertEqual(sales.post(f"/api/wallet-refunds/{rid}/pay/", {}, format="json").status_code, 400)
+        self.assertEqual(sales.post(f"/api/wallet-refunds/{rid}/pay/", {"tracking_code": "TRK123"}, format="json").status_code, 200)
+        self.assertEqual(sales.post(f"/api/wallet-refunds/{rid}/cancel/", format="json").status_code, 400)
+        self.assertEqual(WalletRefund.objects.get(pk=rid).status, "paid")
+        # لغو: مبلغ به کیف پول برمی‌گردد
+        r2 = sales.post("/api/wallet-refunds/create/", {**body, "amount": 1_000_000}, format="json")
+        self.assertEqual(wallet.get_wallet(self.buyer).balance, 10_000_000)
+        self.assertEqual(sales.post(f"/api/wallet-refunds/{r2.data['id']}/cancel/", format="json").status_code, 200)
+        self.assertEqual(wallet.get_wallet(self.buyer).balance, 20_000_000)
+        kinds = list(WalletTx.objects.filter(wallet__user=self.buyer).values_list("kind", flat=True))
+        self.assertEqual(sorted(kinds), sorted(["admin", "withdraw", "withdraw", "refund"]))
+
     def test_product_image_becomes_square_white_webp(self):
         from io import BytesIO
 

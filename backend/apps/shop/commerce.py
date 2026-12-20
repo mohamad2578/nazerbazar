@@ -51,6 +51,7 @@ class WalletTx(models.Model):
         ORDER = "order", "پرداخت سفارش"
         REFUND = "refund", "بازگشت وجه"
         ADMIN = "admin", "اعتبار هدیه/اصلاح مدیر"
+        WITHDRAW = "withdraw", "برداشت (بازگشت به حساب مشتری)"
 
     wallet = models.ForeignKey(Wallet, on_delete=models.CASCADE, related_name="txs")
     amount = models.BigIntegerField("مبلغ (ریال؛ منفی = برداشت)")
@@ -61,6 +62,34 @@ class WalletTx(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
+        ordering = ["-created_at", "-id"]
+
+
+class WalletRefund(TimeStamped):
+    """بازگشت پول کیف پول به حساب بانکی مشتری، به درخواست او و با ثبت سرپرست فروش.
+    هنگام ثبت، مبلغ فوری از کیف پول کم می‌شود (نگهداری)؛ پس از واریز بانکی «پرداخت‌شده» می‌شود یا با لغو به کیف پول برمی‌گردد."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار واریز"
+        PAID = "paid", "واریز شد"
+        CANCELED = "canceled", "لغو شد"
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="wallet_refunds")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="wallet_refunds")
+    amount = models.PositiveBigIntegerField("مبلغ (ریال)")
+    destination = models.CharField("شماره شبا یا کارت مقصد", max_length=60)
+    reason = models.CharField("علت/توضیح", max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    tracking_code = models.CharField("کد پیگیری واریز", max_length=60, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    processed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    SCOPE = {"store": "store"}
+
+    class Meta:
+        verbose_name = "بازگشت وجه کیف پول"
+        verbose_name_plural = "بازگشت وجه کیف پول"
         ordering = ["-created_at", "-id"]
 
 

@@ -27,7 +27,7 @@ from apps.market import price_api
 from apps.observatory import api as observatory
 from apps.orgs import api as orgs
 from apps.shop import api as shop
-from apps.shop import courier_api, delivery_api, erp_api, expiry_api, report_api, data_api, erp_insights_api as insights, order_api as orders, staff_api
+from apps.shop import courier_api, delivery_api, wallet_refund_api, erp_api, expiry_api, report_api, data_api, erp_insights_api as insights, order_api as orders, staff_api
 
 router = DefaultRouter()
 router.register("slides", cms.SlideViewSet, basename="slide")
@@ -147,6 +147,11 @@ api = [
     path("wallet/", orders.my_wallet),
     path("wallet/topup/", orders.wallet_topup),
     path("wallet/admin-credit/", orders.wallet_admin_credit),
+    path("wallet-refunds/", wallet_refund_api.refund_list),
+    path("wallet-refunds/lookup/", wallet_refund_api.refund_lookup),
+    path("wallet-refunds/create/", wallet_refund_api.refund_create),
+    path("wallet-refunds/<int:pk>/pay/", wallet_refund_api.refund_pay),
+    path("wallet-refunds/<int:pk>/cancel/", wallet_refund_api.refund_cancel),
     path("my-addresses/", orders.my_addresses),
     path("my-addresses/<int:pk>/", orders.my_address_detail),
     path("public/orders/<str:code>/cancel/", orders.cancel_my_order),

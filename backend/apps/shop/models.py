@@ -174,7 +174,7 @@ class ShopProduct(TimeStamped):
         return round((self.old_price - self.price) / self.old_price * 100)
 
 
-from .commerce import Courier, Payment, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletTx  # noqa: E402,F401
+from .commerce import Courier, Payment, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletRefund, WalletTx  # noqa: E402,F401
 from .erp import (  # noqa: E402,F401
     Coupon, CourierSettlement, CustomerNote, DeliveryClosure, DeliveryWindow, Expense, StockLot, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
     StoreStaff, SupplierPayment,

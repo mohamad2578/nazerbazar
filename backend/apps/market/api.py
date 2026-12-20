@@ -215,7 +215,7 @@ class ProductViewSet(ScopedModelViewSet):
 
 
 # نقش‌هایی که می‌توانند بدون ورود با حساب فروشگاه، به جای آن قیمت ثبت کنند
-ACT_AS_STORE_ROLES = ("admin", "samt")
+ACT_AS_STORE_ROLES = ("admin", "samt", "union")
 
 
 def _my_store(request) -> Store:
@@ -230,7 +230,7 @@ def _my_store(request) -> Store:
     target = request.query_params.get("store")
     if target:
         if user.role not in ACT_AS_STORE_ROLES:
-            raise PermissionDenied("قیمت‌دهی به جای فروشگاه فقط برای مدیر کل و اداره صمت مجاز است.")
+            raise PermissionDenied("قیمت‌دهی به جای فروشگاه فقط برای مدیر کل، اداره صمت و مدیر اتحادیه مجاز است.")
         store = scoped(Store.objects.select_related("union"), user, Store.SCOPE).filter(pk=target).distinct().first()
         if not store:
             raise NotFound("فروشگاه یافت نشد یا خارج از حوزه دسترسی شماست.")
@@ -239,6 +239,14 @@ def _my_store(request) -> Store:
     if not store:
         raise ValidationError({"detail": "ابتدا فروشگاه خود را ثبت کنید."})
     return store
+
+
+def _priceable_unions(user, store) -> list[int]:
+    """اتحادیه‌هایی که کاربر می‌تواند روی کالاهایشان برای این فروشگاه قیمت بگذارد؛ مدیر اتحادیه فقط کالاهای اتحادیهٔ خودش."""
+    ids = store.priceable_union_ids()
+    if user.role == "union" and store.owner_id != user.pk:
+        return [i for i in ids if i == user.union_id]
+    return ids
 
 
 @api_view(["GET"])
@@ -251,7 +259,7 @@ def store_catalog(request):
     grace = services.grace_period()
     rows = []
     products = (
-        Product.objects.filter(union_id__in=store.priceable_union_ids(), is_active=True, is_service=False)
+        Product.objects.filter(union_id__in=_priceable_unions(request.user, store), is_active=True, is_service=False)
         .select_related("category", "union").order_by("union__name", "name")
     )
     for p in products:
@@ -289,6 +297,9 @@ def store_save_offers(request):
         product = Product.objects.filter(pk=pid).first()
         if not product:
             errors[str(pid)] = "کالا یافت نشد."
+            continue
+        if acting and product.union_id not in _priceable_unions(request.user, store):
+            errors[str(pid)] = "این کالا متعلق به اتحادیهٔ شما نیست."
             continue
         try:
             with transaction.atomic():

@@ -1042,10 +1042,29 @@ class ChainStoreLoginAndActAsTests(Base):
         log = OfferLog.objects.filter(offer__store=store).latest("created_at")
         self.assertEqual(log.set_by, self.samt)
 
+    def test_union_manager_prices_for_his_own_unions_stores(self):
+        from apps.market.models import OfferLog, Product
+
+        store = self.stores[0]
+        c = self.client_for(self.uni)
+        cat = c.get(f"/api/store/catalog/?store={store.pk}")
+        self.assertEqual(cat.status_code, 200, cat.data)
+        self.assertTrue(cat.data["store"]["acting_as"])
+        self.assertIn(self.product.pk, [i["product"] for i in cat.data["items"]])
+        r = c.post(f"/api/store/offers/?store={store.pk}", [{"product": self.product.pk, "price": self.product.current_price}], format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(OfferLog.objects.filter(offer__store=store).latest("created_at").set_by, self.uni)
+        # کالای اتحادیهٔ دیگر را نمی‌تواند برای این فروشگاه قیمت بزند
+        foreign = Product.objects.create(union=self.other_union, name="کالای دیگر", unit="kg")
+        bad = c.post(f"/api/store/offers/?store={store.pk}", [{"product": foreign.pk, "price": 1000}], format="json")
+        self.assertIn(str(foreign.pk), bad.data["errors"])
+
     def test_act_as_is_limited_by_role_and_province(self):
         store = self.stores[0]
         self.assertEqual(self.client_for(self.samt_other).get(f"/api/store/catalog/?store={store.pk}").status_code, 404)
-        self.assertEqual(self.client_for(self.uni).get(f"/api/store/catalog/?store={store.pk}").status_code, 403)
+        # مدیر اتحادیهٔ دیگر فروشگاه این اتحادیه را نمی‌بیند
+        other_uni = User.objects.create_user("09120000077", role=Role.UNION, union=self.other_union)
+        self.assertEqual(self.client_for(other_uni).get(f"/api/store/catalog/?store={store.pk}").status_code, 404)
         # فروشگاه دیگر نمی‌تواند به جای فروشگاه دیگری قیمت بدهد
         self.assertEqual(self.client_for(self.stores[1].owner).get(f"/api/store/catalog/?store={store.pk}").status_code, 403)
 

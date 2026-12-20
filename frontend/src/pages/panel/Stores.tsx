@@ -21,7 +21,7 @@ type StoreT = {
 /** نقش‌هایی که اجازه تعریف و مدیریت فروشگاه دارند. */
 const MANAGER_ROLES = ["union", "chamber", "samt", "governorate", "admin"];
 /** نقش‌هایی که می‌توانند به جای فروشگاه قیمت ثبت کنند. */
-const ACT_AS_ROLES = ["samt", "admin"];
+const ACT_AS_ROLES = ["samt", "admin", "union"];
 
 export default function Stores() {
   const { user } = useAuth();

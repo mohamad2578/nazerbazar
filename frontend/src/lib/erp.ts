@@ -122,7 +122,7 @@ export function printSalesInvoice(o: InvoiceData): boolean {
 
 export type InventoryPrintRow = {
   name: string; brand: string; sku: string; shelf: string; unit_display: string; stock: number | null; min_stock: number; status: string;
-  cost_price: number | null; value: number | null; price: number; is_active: boolean;
+  cost_price: number | null; value: number | null; price: number; old_price?: number | null; is_active: boolean;
 };
 const INV_STATUS: Record<string, string> = { ok: "موجود", low: "کمبود", out: "ناموجود", unlimited: "نامحدود" };
 
@@ -143,15 +143,15 @@ export function printInventory(rows: InventoryPrintRow[], opts: { storeName: str
     <td class="num"><b>${stockText(r)}</b></td>
     ${count ? `<td class="blank"></td><td class="blank"></td>` : `<td class="num">${faNum(r.min_stock)}</td><td>${INV_STATUS[r.status] ?? ""}</td>`}
     ${showCost ? `<td class="num">${r.cost_price != null ? t(r.cost_price) : "—"}</td><td class="num">${r.value != null ? t(r.value) : "—"}</td>` : ""}
-    ${showPrice ? `<td class="num">${r.price ? t(r.price) : "—"}</td>` : ""}
+    ${showPrice ? `<td class="num">${r.price ? t(Math.max(r.old_price ?? 0, r.price)) : "—"}</td><td class="num">${r.price ? t(r.price) : "—"}</td>` : ""}
   </tr>`).join("");
   const head = `<tr><th>ردیف</th><th>کالا</th><th>کد</th><th>قفسه</th><th>واحد</th><th>موجودی سیستم</th>
     ${count ? `<th>شمارش واقعی</th><th>اختلاف / توضیح</th>` : `<th>حد سفارش</th><th>وضعیت</th>`}
-    ${showCost ? `<th>قیمت خرید (تومان)</th><th>ارزش موجودی (تومان)</th>` : ""}${showPrice ? `<th>قیمت فروش (تومان)</th>` : ""}</tr>`;
+    ${showCost ? `<th>قیمت خرید (تومان)</th><th>ارزش موجودی (تومان)</th>` : ""}${showPrice ? `<th>قیمت مصرف‌کننده (تومان)</th><th>قیمت فروش (تومان)</th>` : ""}</tr>`;
   const low = rows.filter((r) => r.status === "low").length, out = rows.filter((r) => r.status === "out").length;
   const costValue = rows.reduce((s, r) => s + (r.value ?? 0), 0);
   const saleValue = rows.reduce((s, r) => s + (r.stock ?? 0) * r.price, 0);
-  const cols = (count ? 8 : 8 + (showCost ? 2 : 0) + (showPrice ? 1 : 0)) - 1;
+  const cols = (count ? 8 : 8 + (showCost ? 2 : 0) + (showPrice ? 2 : 0)) - 1;
   const summary = count ? "" : `<div class="grid3">
     <div class="box"><h3>تعداد کالا</h3><b>${faNum(rows.length)}</b></div>
     <div class="box"><h3>کمبود / ناموجود</h3><b>${faNum(low)} / ${faNum(out)}</b></div>

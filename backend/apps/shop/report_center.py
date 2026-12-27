@@ -210,7 +210,7 @@ _ST = {"ok": "موجود", "low": "کمبود", "out": "ناموجود", "unlimi
 def _stock_cols():
     return [col("name", "کالا"), col("brand", "برند"), col("sku", "کد کالا"), col("shelf", "قفسه"), col("unit_display", "واحد"), col("stock", "موجودی", "int"),
             col("min_stock", "حد سفارش", "int"), col("status", "وضعیت"), col("cost_price", "قیمت تمام‌شده (ریال)", "money", "cost"),
-            col("value", "ارزش موجودی (ریال)", "money", "cost", True), col("price", "قیمت فروش (ریال)", "money", "money"),
+            col("value", "ارزش موجودی (ریال)", "money", "cost", True), col("consumer_price", "قیمت مصرف‌کننده (ریال)", "money", "money"), col("price", "قیمت فروش (ریال)", "money", "money"),
             col("sale_value", "ارزش به قیمت فروش (ریال)", "money", "money", True)]
 
 

@@ -145,7 +145,7 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         rows.append({
             "id": p.pk, "name": p.name, "brand": p.brand, "sku": p.sku, "shelf": p.shelf, "image": p.image.url if p.image else None,
             "unit_display": p.get_unit_display(), "stock": p.stock, "min_stock": p.min_stock, "cost_price": p.cost_price,
-            "price": sp, "old_price": op, "is_active": p.is_active or bool(packs), "value": stock * p.cost_price, "sale_value": stock * sp, "status": st,
+            "price": sp, "old_price": op, "consumer_price": max(op or 0, sp or 0) or None, "is_active": p.is_active or bool(packs), "value": stock * p.cost_price, "sale_value": stock * sp, "status": st,
             "pack_count": len(packs),
             "sold_30d": abs(sold.get(p.pk, 0)),
             "margin": round((sp - p.cost_price) / sp * 100, 1) if sp and p.cost_price else None,

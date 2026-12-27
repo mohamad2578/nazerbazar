@@ -993,6 +993,16 @@ class StaffUnitTests(Base):
         days = [d["date"] for d in self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"]]
         self.assertNotIn(day, days)
 
+    def test_stock_report_has_consumer_price(self):
+        self.rice.price, self.rice.old_price = 3_200_000, 3_670_000
+        self.rice.save()
+        r = self.c(self.u["sales"]).get("/api/erp/report-center/stock_status/")
+        self.assertEqual(r.status_code, 200, r.data)
+        keys = [c["key"] for c in r.data["columns"]]
+        self.assertIn("consumer_price", keys)
+        row = next(x for x in r.data["rows"] if x["name"] == self.rice.name)
+        self.assertEqual((row["consumer_price"], row["price"]), (3_670_000, 3_200_000))
+
     def test_purchasing_head_deletes_product(self):
         from apps.shop.models import ShopProduct
         fresh = self.c(self.u["purchasing"]).post("/api/shop-products/", {"name": "بی‌سابقه", "price": 0, "stock": 0}, format="json").data["id"]

@@ -1,4 +1,4 @@
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) || "/api";
+export const BASE = (import.meta.env.VITE_API_URL as string | undefined) || "/api";
 const KEY = "nb.tokens";
 
 type Tokens = { access: string; refresh: string };

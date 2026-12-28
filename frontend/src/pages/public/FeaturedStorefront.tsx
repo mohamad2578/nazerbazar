@@ -3,6 +3,7 @@ import { Flame, Gift, Minus, Package, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import ShopCart, { type CartLine } from "../../components/ShopCart";
+import { ApprovedNote, RequestAction, requestState, useMyRequests } from "../../components/TireRequest";
 import { Badge, Button, Card, cx, Input, Loading, Sheet } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
@@ -10,7 +11,7 @@ import { num, toman } from "../../lib/format";
 export type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
-  per_user_limit: number | null; max_qty?: number | null; price_per_kg?: number | null; weight_kg?: string | null;
+  per_user_limit: number | null; max_qty?: number | null; needs_request?: boolean; price_per_kg?: number | null; weight_kg?: string | null;
   variant_group?: string; variant_label?: string; category?: number | null; category_name?: string;
 };
 type Bundle = {
@@ -29,6 +30,7 @@ const listPrice = (p: Product) => Math.max(p.old_price ?? 0, p.price);
 /** ویترین «فروشگاه ویژه»: کالاهای با تخفیف، بسته‌های پیشنهادی و سبد خرید. */
 export default function FeaturedStorefront({ storeId, storeName }: { storeId: number; storeName: string }) {
   const products = useQuery({ queryKey: ["featured-products", storeId], queryFn: () => api.get<Product[]>(`/public/stores/${storeId}/shop/`) });
+  const myReq = useMyRequests(storeId, true);
   const bundles = useQuery({ queryKey: ["featured-bundles", storeId], queryFn: () => api.get<Bundle[]>(`/public/stores/${storeId}/bundles/`) });
   // سبد خرید با رفتن به صفحه دیگر یا برگشتن از درگاه از بین نرود (فقط در همین نشست مرورگر)
   const cartKey = `nb.cart.${storeId}`;
@@ -97,14 +99,14 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
       const id = Number(key.slice(1));
       if (key[0] === "p") {
         const p = items.find((x) => x.id === id);
-        if (p) out.push({ key, kind: "product", id, name: p.name, price: p.price, unit_display: p.unit_display, image: p.image, qty, max: capOf(p) });
+        if (p) out.push({ key, kind: "product", id, name: p.name, price: p.price, unit_display: p.unit_display, image: p.image, qty, max: capWith(p, p.needs_request ? requestState(myReq.data, p.id).approved : null) });
       } else {
         const b = packs.find((x) => x.id === id);
         if (b) out.push({ key, kind: "bundle", id, name: b.title, price: b.price, unit_display: "", image: b.image, qty });
       }
     }
     return out;
-  }, [cart, items, packs]);
+  }, [cart, items, packs, myReq.data]);
 
   const listTotal = lines.reduce((s, l) => {
     if (l.kind === "product") return s + listPrice(items.find((p) => p.id === l.id)!) * l.qty;
@@ -230,7 +232,9 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
               }
               const out = p.sold_out || !p.is_available;
               const qty = cart[`p${p.id}`] ?? 0;
-              const reached = capOf(p) != null && qty >= capOf(p)!;
+              const rs = p.needs_request ? requestState(myReq.data, p.id) : null;
+              const cap = capWith(p, rs ? rs.approved : null);
+              const reached = cap != null && qty >= cap;
               return (
                 <Card key={p.id} id={`shop-p-${p.id}`} className={cx("flex scroll-mt-24 gap-3 p-3 transition-shadow", out && "opacity-70", flash === p.id && "ring-2 ring-accent")}>
                   <Link to={`/s/${storeId}/shop/p/${p.id}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-white sm:size-28" aria-label={p.name}>
@@ -252,8 +256,11 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     </div>
                     {capNote(p) && <div className="mt-0.5 text-[10px] text-warn">{capNote(p)}</div>}
                     <div className="mt-auto pt-2">
+                      {rs && rs.approved > 0 && !out ? <ApprovedNote qty={rs.approved} /> : null}
                       {out ? (
                         <div className="grid h-9 place-items-center rounded-xl bg-surface-2 text-xs text-muted">ناموجود</div>
+                      ) : rs && !rs.approved ? (
+                        <RequestAction storeId={storeId} productId={p.id} productName={p.name} state={rs} compact />
                       ) : qty ? (
                         <Stepper qty={qty} max={reached ? qty : undefined} onChange={(q) => setQty(`p${p.id}`, q)} full />
                       ) : (
@@ -288,7 +295,9 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
               {vs.map((v) => {
                 const vout = v.sold_out || !v.is_available;
                 const vq = cart[`p${v.id}`] ?? 0;
-                const vreached = capOf(v) != null && vq >= capOf(v)!;
+                const vrs = v.needs_request ? requestState(myReq.data, v.id) : null;
+                const vcap = capWith(v, vrs ? vrs.approved : null);
+                const vreached = vcap != null && vq >= vcap;
                 return (
                   <li key={v.id} className={cx("flex items-center gap-3 px-3 py-2.5", vout && "opacity-60")}>
                     <div className="min-w-0 flex-1">
@@ -305,6 +314,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     </div>
                     <div className="w-28 shrink-0 sm:w-32">
                       {vout ? <div className="grid h-9 place-items-center rounded-lg bg-surface-2 text-xs text-muted">ناموجود</div>
+                        : vrs && !vrs.approved ? <RequestAction storeId={storeId} productId={v.id} productName={v.name} state={vrs} compact />
                         : vq ? <Stepper qty={vq} max={vreached ? vq : undefined} onChange={(q) => setQty(`p${v.id}`, q)} full />
                         : <button onClick={() => setQty(`p${v.id}`, 1)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-brand text-sm text-brand-ink transition-colors hover:bg-brand-strong"><Plus className="size-4" /> افزودن</button>}
                     </div>
@@ -324,6 +334,11 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
 
 /** سقف تعداد در سبد: کمینهٔ موجودی انبار و سقف هر کاربر (سرور محاسبه می‌کند). */
 export const capOf = (p: Pick<Product, "max_qty" | "per_user_limit">): number | null => p.max_qty !== undefined ? p.max_qty : p.per_user_limit;
+/** سقف نهایی: برای کالای نیازمند درخواست، کمینهٔ سقف معمول و تعداد تاییدشده. */
+export const capWith = (p: Pick<Product, "max_qty" | "per_user_limit">, approved: number | null): number | null => {
+  const c = capOf(p);
+  return approved == null ? c : c == null ? approved : Math.min(c, approved);
+};
 export const capNote = (p: Pick<Product, "max_qty" | "per_user_limit">): string => {
   const cap = capOf(p);
   if (cap == null) return "";

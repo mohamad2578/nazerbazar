@@ -39,6 +39,7 @@ const FeaturedShop = lazy(() => import("./pages/public/FeaturedShop"));
 const ProductPage = lazy(() => import("./pages/public/ProductPage"));
 const Couriers = lazy(() => import("./pages/panel/Couriers"));
 const WalletRefunds = lazy(() => import("./pages/panel/WalletRefunds"));
+const PurchaseRequests = lazy(() => import("./pages/panel/PurchaseRequests"));
 const ErpDashboard = lazy(() => import("./pages/panel/erp/ErpDashboard"));
 const ErpInventory = lazy(() => import("./pages/panel/erp/Inventory"));
 const ErpPurchases = lazy(() => import("./pages/panel/erp/Purchases"));
@@ -138,6 +139,7 @@ export default function App() {
           <Route path="other-prices" element={<RequireAuth roles={OTHER_PRICES}><OtherPrices /></RequireAuth>} />
           <Route path="profile" element={<RequireAuth roles={["store"]}><StoreProfile /></RequireAuth>} />
           <Route path="my-shop" element={<RequireAuth roles={["store"]}><MyShop /></RequireAuth>} />
+          <Route path="purchase-requests" element={<RequireAuth roles={["store"]}><PurchaseRequests /></RequireAuth>} />
           <Route path="wallet-refunds" element={<RequireAuth roles={["store"]}><WalletRefunds /></RequireAuth>} />
           <Route path="couriers" element={<RequireAuth roles={["store"]}><Couriers /></RequireAuth>} />
           <Route path="erp" element={<RequireAuth roles={["store"]}><ErpDashboard /></RequireAuth>} />

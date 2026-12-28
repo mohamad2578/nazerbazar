@@ -44,6 +44,7 @@ PERMS: dict[str, set[str]] = {
     "couriers.settle": {U.ACCOUNTING},
     "wallet.refund.read": {U.SALES, U.ACCOUNTING},       # دیدن درخواست‌های بازگشت وجه کیف پول
     "wallet.refund": {U.SALES},                          # ثبت/واریز/لغو (فقط سرپرست فروش یا مدیر)
+    "request.review": {U.SALES},                         # بررسی و تایید درخواست‌های خرید (لاستیک و …)
     "crm": {U.SALES},
     "coupons": {U.SALES},
     # مالی

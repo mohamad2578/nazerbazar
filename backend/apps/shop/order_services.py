@@ -21,7 +21,7 @@ from apps.orgs.models import Store
 
 from . import coupons, inventory, wallet
 from . import delivery as delivery_mod
-from .commerce import ShopBundle, UserAddress, WalletTx
+from .commerce import PurchaseRequest, ShopBundle, UserAddress, WalletTx
 from .models import ShopProduct
 from .orders import Order, OrderEvent, OrderItem
 
@@ -84,6 +84,27 @@ def expire_unpaid_orders(store: Store | None = None, limit: int = 100) -> int:
     return n
 
 
+def _approved_requests_for(customer: User, found: dict, need: dict) -> list:
+    """کالاهای نیازمند درخواست: برای هر کدام باید درخواست تاییدشدهٔ مصرف‌نشده با تعداد کافی باشد؛ همان‌ها مصرف می‌شوند."""
+    out = []
+    for pid, qty in need.items():
+        p = found[pid]
+        if not p.needs_request:
+            continue
+        rows = list(PurchaseRequest.objects.select_for_update().filter(user=customer, product=p, status=PurchaseRequest.Status.APPROVED).order_by("created_at"))
+        got, picked = 0, []
+        for r in rows:
+            if got >= qty:
+                break
+            picked.append(r)
+            got += r.quantity
+        if got < qty:
+            raise ValidationError({"items": f"برای خرید «{p.name}» ابتدا باید درخواست ثبت و توسط واحد فروش تایید شود"
+                                            + (f"؛ تعداد تاییدشدهٔ شما {got} عدد است." if got else ".")})
+        out += picked
+    return out
+
+
 @transaction.atomic
 def place_order(customer: User, store: Store, rows: list[dict], data: dict, bundles: list[dict] | None = None,
                 callback_url: str = "") -> Order:
@@ -122,6 +143,7 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
     # کالای اصلی انبار (مثلا برنج به کیلو) که بستهٔ فروش دارد مستقیم فروخته نمی‌شود؛ بستهٔ فروش از موجودی آن کم می‌کند
     if ShopProduct.objects.filter(pk__in=need, pack_products__isnull=False).exists():
         raise ValidationError({"items": "برخی کالاها دیگر موجود نیستند؛ سبد خرید را به‌روز کنید."})
+    to_consume = _approved_requests_for(customer, found, need)
     owner_map = {o.pk: o for o in ShopProduct.objects.select_for_update().filter(pk__in={p.base_product_id for p in found.values() if p.base_product_id})}
 
     def owner_of(p):
@@ -249,6 +271,9 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         if owner.stock is not None:
             inventory.record(owner.pk, -qty * factor_of(p), inventory.Kind.SALE, ref=order.code, note=f"سفارش {order.code}")
     OrderEvent.objects.create(order=order, status=order.status, actor=customer, note="سفارش ثبت شد.")
+    for pr in to_consume:
+        pr.status, pr.order = PurchaseRequest.Status.ORDERED, order
+        pr.save(update_fields=["status", "order", "updated_at"])
 
     # ── پرداخت ──
     order.payment_url = ""
@@ -316,6 +341,8 @@ def mark_order_paid(order: Order, paid_amount: int = 0) -> None:
 
 def _restore_stock(order: Order) -> None:
     """فقط همان مقداری که هنگام ثبت سفارش از انبار کسر شده برمی‌گردد (دفتر انبار مرجع است)."""
+    # درخواست‌های خرید مصرف‌شده در این سفارش دوباره قابل استفاده می‌شوند
+    PurchaseRequest.objects.filter(order=order, status=PurchaseRequest.Status.ORDERED).update(status=PurchaseRequest.Status.APPROVED, order=None)
     from .erp import StockMovement
 
     K = StockMovement.Kind

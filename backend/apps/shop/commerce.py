@@ -159,3 +159,72 @@ class UserAddress(TimeStamped):
         verbose_name = "نشانی مشتری"
         verbose_name_plural = "نشانی‌های مشتریان"
         ordering = ["-is_default", "-created_at"]
+
+
+def _doc_path(instance, filename):
+    """مدارک هویتی با نام تصادفی ذخیره می‌شوند و فقط از راه API احرازشده خوانده می‌شوند (nginx مسیر request_docs را می‌بندد)."""
+    import uuid
+
+    return f"request_docs/{uuid.uuid4().hex}.webp"
+
+
+class PurchaseRequest(TimeStamped):
+    """درخواست خرید کالای نیازمند مدارک (مثل لاستیک): فرم مشتری ← بررسی واحد فروش ← تایید و خرید عادی از سبد."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "در انتظار بررسی"
+        APPROVED = "approved", "تایید شد"
+        REJECTED = "rejected", "رد شد"
+        ORDERED = "ordered", "سفارش ثبت شد"
+        CANCELED = "canceled", "لغو شد"
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="purchase_requests", verbose_name="فروشگاه")
+    product = models.ForeignKey("shop.ShopProduct", on_delete=models.PROTECT, related_name="purchase_requests", verbose_name="کالا")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="purchase_requests", verbose_name="مشتری")
+    quantity = models.PositiveSmallIntegerField("تعداد", default=1)
+    status = models.CharField("وضعیت", max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    # اطلاعات فردی و تماس
+    first_name = models.CharField("نام", max_length=60)
+    last_name = models.CharField("نام خانوادگی", max_length=60)
+    national_id = models.CharField("کد ملی", max_length=10)
+    mobile = models.CharField("موبایل", max_length=11)
+    phone = models.CharField("تلفن", max_length=15, blank=True)
+    email = models.CharField("ایمیل", max_length=100, blank=True)
+    # نشانی تحویل
+    province = models.CharField("استان", max_length=60)
+    county = models.CharField("شهرستان", max_length=60)
+    postal_code = models.CharField("کدپستی", max_length=10)
+    address = models.CharField("نشانی", max_length=300)
+    # خودرو
+    car_maker = models.CharField("خودروساز", max_length=60)
+    car_model = models.CharField("خودرو", max_length=60)
+    plate_1 = models.CharField("پلاک (دو رقم)", max_length=2)
+    plate_letter = models.CharField("پلاک (حرف)", max_length=4)
+    plate_3 = models.CharField("پلاک (سه رقم)", max_length=3)
+    plate_region = models.CharField("پلاک (ایران)", max_length=2)
+    engine_no = models.CharField("شماره موتور", max_length=40)
+    chassis_no = models.CharField("شماره شاسی", max_length=40)
+    vin = models.CharField("شماره شناسایی خودرو (VIN)", max_length=40)
+    green_card_no = models.CharField("شماره برگ سبز", max_length=40)
+    # مدارک
+    doc_national_front = models.FileField("کارت ملی", upload_to=_doc_path)
+    doc_national_back = models.FileField("پشت کارت ملی", upload_to=_doc_path)
+    doc_car_front = models.FileField("کارت خودرو", upload_to=_doc_path)
+    doc_car_back = models.FileField("پشت کارت خودرو", upload_to=_doc_path)
+    # بررسی
+    review_note = models.CharField("توضیح واحد فروش", max_length=300, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+", verbose_name="بررسی‌کننده")
+    reviewed_at = models.DateTimeField("زمان بررسی", null=True, blank=True)
+    order = models.ForeignKey("shop.Order", null=True, blank=True, on_delete=models.SET_NULL, related_name="purchase_requests", verbose_name="سفارش")
+
+    DOC_FIELDS = {"national_front": "doc_national_front", "national_back": "doc_national_back",
+                  "car_front": "doc_car_front", "car_back": "doc_car_back"}
+    SCOPE = {"store": "store"}
+
+    class Meta:
+        verbose_name = "درخواست خرید"
+        verbose_name_plural = "درخواست‌های خرید"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.first_name} {self.last_name} — {self.product_id}"

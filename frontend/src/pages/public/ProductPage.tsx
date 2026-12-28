@@ -5,13 +5,15 @@ import { Link, useParams } from "react-router-dom";
 import { cx, ErrorBox, Loading } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
-import { baseName, capNote, capOf, kgOf, labelOf, type Product, Stepper } from "./FeaturedStorefront";
+import { baseName, capNote, capWith, kgOf, labelOf, type Product, Stepper } from "./FeaturedStorefront";
+import { ApprovedNote, RequestAction, requestState, useMyRequests } from "../../components/TireRequest";
 
 /** صفحهٔ کامل یک کالای فروشگاه ویژه: عکس بزرگ، توضیح، وزن‌ها با قیمت هر کیلو و کالاهای مشابه. سبد همان سبد فروشگاه است (sessionStorage). */
 export default function ProductPage() {
   const { id, pid } = useParams();
   const storeId = Number(id);
   const cartKey = `nb.cart.${storeId}`;
+  const myReq = useMyRequests(storeId, true);
   const q = useQuery({ queryKey: ["featured-products", storeId], queryFn: () => api.get<Product[]>(`/public/stores/${storeId}/shop/`) });
   const [cart, setCart] = useState<Record<string, number>>(() => {
     try { const v = JSON.parse(sessionStorage.getItem(cartKey) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
@@ -65,7 +67,9 @@ export default function ProductPage() {
             {variants.map((v) => {
               const out = v.sold_out || !v.is_available;
               const qty = cart[`p${v.id}`] ?? 0;
-              const reached = capOf(v) != null && qty >= capOf(v)!;
+              const rs = v.needs_request ? requestState(myReq.data, v.id) : null;
+              const cap = capWith(v, rs ? rs.approved : null);
+              const reached = cap != null && qty >= cap;
               const kg = kgOf(v);
               return (
                 <li key={v.id} className={cx("rounded-xl border border-line bg-surface p-3", out && "opacity-60")}>
@@ -81,7 +85,9 @@ export default function ProductPage() {
                     </div>
                   </div>
                   <div className="mt-2.5">
+                    {rs && rs.approved > 0 && !out ? <ApprovedNote qty={rs.approved} /> : null}
                     {out ? <div className="grid h-10 place-items-center rounded-xl bg-surface-2 text-xs text-muted">ناموجود</div>
+                      : rs && !rs.approved ? <RequestAction storeId={storeId} productId={v.id} productName={v.name} state={rs} />
                       : qty ? <Stepper qty={qty} max={reached ? qty : undefined} onChange={(n) => setQty(`p${v.id}`, n)} full />
                       : <button onClick={() => setQty(`p${v.id}`, 1)} className="inline-flex h-10 w-full items-center justify-center gap-1 rounded-xl bg-brand text-sm font-bold text-brand-ink transition-[background-color,transform] hover:bg-brand-strong active:scale-[0.98]"><Plus className="size-4" /> افزودن به سبد</button>}
                   </div>

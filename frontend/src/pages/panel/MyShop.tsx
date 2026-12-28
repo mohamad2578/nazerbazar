@@ -13,7 +13,7 @@ export type ShopProductT = {
   id: number; store: number; store_name: string; category: number | null; category_name: string;
   name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit: string; unit_display: string; brand: string;
-  is_available: boolean; is_active: boolean; order: number;
+  is_available: boolean; is_active: boolean; order: number; needs_request?: boolean;
   status: string; status_display: string; review_note: string;
   stock?: number | null; per_user_limit?: number | null; sold_out?: boolean; price_per_kg?: number | null; weight_kg?: string | null;
   variant_group?: string; variant_label?: string;
@@ -277,7 +277,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
     name: product?.name ?? seedBase, description: product?.description ?? "", category: product?.category ?? seed?.category ?? "",
     price: product ? String(toToman(product.price)) : "", old_price: product?.old_price ? String(toToman(product.old_price)) : "",
     unit: product?.unit ?? seed?.unit ?? "piece", brand: product?.brand ?? seed?.brand ?? "",
-    is_available: product?.is_available ?? true, is_active: product?.is_active ?? true,
+    is_available: product?.is_available ?? true, is_active: product?.is_active ?? true, needs_request: product?.needs_request ?? false,
     stock: product?.stock == null ? "" : String(product.stock), per_user_limit: product?.per_user_limit == null ? "" : String(product.per_user_limit),
     order: String(product?.order ?? 0),
   });
@@ -401,7 +401,7 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
         if (!isSales && !isPur) fd.set("stock", f.stock);
         if (isPur && !product) fd.set("stock", "0"); // کالای تازه تا اولین خرید موجودی ندارد (نه «نامحدود»)
         fd.set("per_user_limit", f.per_user_limit);
-        if (!isPur) fd.set("order", f.order || "0");
+        if (!isPur) { fd.set("order", f.order || "0"); fd.set("needs_request", String(f.needs_request)); }
       }
       if (featured && !isPur) {
         if (baseId) { fd.set("base_product", baseId); fd.set("base_qty", String(Math.max(1, baseQtyN))); fd.delete("stock"); }
@@ -568,6 +568,12 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="size-4" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> در فروشگاه نمایش داده شود
           </label>
+          {featured && (
+            <label className="flex items-start gap-2 rounded-xl bg-accent-soft p-3 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-1 size-4" checked={f.needs_request} onChange={(e) => setF({ ...f, needs_request: e.target.checked })} />
+              <span><b>نیازمند ثبت درخواست (مثل لاستیک)</b><br /><span className="text-xs leading-6 text-muted">مشتری به‌جای «افزودن به سبد» فرم اطلاعات و مدارک را پر می‌کند؛ بعد از تایید واحد فروش می‌تواند بخرد.</span></span>
+            </label>
+          )}
         </>)}
       </div>
       {m.error && !Object.keys(err).length && <p className="mt-3 text-sm text-danger">{(m.error as Error).message}</p>}

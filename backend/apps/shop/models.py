@@ -103,6 +103,8 @@ class ShopProduct(TimeStamped):
     sku = models.CharField("کد کالا / بارکد", max_length=40, blank=True)
     min_stock = models.PositiveIntegerField("حد سفارش مجدد", default=0, help_text="با رسیدن موجودی به این عدد هشدار کمبود داده می‌شود")
     shelf = models.CharField("محل قفسه", max_length=40, blank=True)
+    # کالای نیازمند «درخواست خرید» (مثل لاستیک): مشتری اول فرم و مدارک را ثبت می‌کند، واحد فروش تایید می‌کند و بعد می‌تواند بخرد
+    needs_request = models.BooleanField("نیازمند ثبت درخواست", default=False)
 
     status = models.CharField("وضعیت تایید", max_length=10, choices=Status.choices,
                               default=Status.PENDING, db_index=True)
@@ -174,7 +176,7 @@ class ShopProduct(TimeStamped):
         return round((self.old_price - self.price) / self.old_price * 100)
 
 
-from .commerce import Courier, Payment, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletRefund, WalletTx  # noqa: E402,F401
+from .commerce import Courier, Payment, PurchaseRequest, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletRefund, WalletTx  # noqa: E402,F401
 from .erp import (  # noqa: E402,F401
     Coupon, CourierSettlement, CustomerNote, DeliveryClosure, DeliveryWindow, Expense, StockLot, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
     StoreStaff, SupplierPayment,

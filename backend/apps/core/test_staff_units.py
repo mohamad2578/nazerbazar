@@ -1006,6 +1006,85 @@ class StaffUnitTests(Base):
         days = [d["date"] for d in self.client_for(self.buyer).get(f"/api/public/stores/{self.fs.pk}/delivery-slots/").data["days"]]
         self.assertNotIn(day, days)
 
+    def _tire_form(self, product, **over):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        def img(name):
+            buf = BytesIO()
+            Image.new("RGB", (60, 40), "white").save(buf, "PNG")
+            return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+        body = {"product": product.pk, "quantity": 4, "first_name": "محمد", "last_name": "عرب‌زاده", "national_id": "3860466038",
+                "mobile": "09187081924", "province": "همدان", "county": "همدان", "postal_code": "6517797819", "address": "بلوار شهید احمدی",
+                "car_maker": "ایران خودرو", "car_model": "پژو 206", "plate_1": "26", "plate_letter": "ج", "plate_3": "619", "plate_region": "18",
+                "engine_no": "165A0252157", "chassis_no": "NAAR63HMFRDG881413", "vin": "NAAR63HMFRDG81413", "green_card_no": "61375788196",
+                "national_front": img("a.png"), "national_back": img("b.png"), "car_front": img("c.png"), "car_back": img("d.png"), **over}
+        return self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/requests/", body, format="multipart")
+
+    def test_tire_request_flow(self):
+        from apps.shop.commerce import PurchaseRequest
+        from apps.shop.models import ShopProduct
+
+        tire = ShopProduct.objects.create(store=self.fs, name="لاستیک ۲۰۵/۶۰R14", price=16_500_000, status="approved", stock=20, needs_request=True)
+        order = lambda qty: self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", {
+            "items": [{"product": tire.pk, "quantity": qty}], "delivery": "delivery", "address": "x", "lat": "34.8", "lng": "48.5",
+            "payment_method": "online"}, format="json")
+        self.assertEqual(order(1).status_code, 400)                                         # بدون درخواست تاییدشده خرید ممکن نیست
+        # اعتبارسنجی فرم
+        bad = self._tire_form(tire, national_id="1234567890")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("national_id", bad.data)
+        self.assertEqual(self._tire_form(self.rice).status_code, 400)       # کالای بدون درخواست
+        r = self._tire_form(tire)
+        self.assertEqual(r.status_code, 201, r.data)
+        rid = r.data["id"]
+        self.assertEqual(self._tire_form(tire).status_code, 400)                              # درخواست باز تکراری
+        self.assertTrue(Notification.objects.filter(user=self.u["sales"], title__contains="درخواست خرید جدید").exists())
+        # فقط واحد فروش می‌بیند و مدارک را می‌خواند
+        sales, wh = self.c(self.u["sales"]), self.c(self.u["warehouse"])
+        lst = sales.get("/api/purchase-requests/")
+        self.assertEqual((lst.status_code, lst.data["counts"]["pending"], lst.data["results"][0]["national_id"]), (200, 1, "3860466038"))
+        self.assertEqual(wh.get("/api/purchase-requests/").status_code, 403)
+        self.assertEqual(sales.get(f"/api/purchase-requests/{rid}/doc/national_front/").status_code, 200)
+        self.assertEqual(self.c(self.buyer).get(f"/api/purchase-requests/{rid}/doc/national_front/").status_code, 403)
+        self.assertEqual(sales.get(f"/api/purchase-requests/{rid}/doc/nope/").status_code, 404)
+        self.assertEqual(order(1).status_code, 400)                                         # هنوز تایید نشده
+        # رد نیازمند علت است؛ تایید با تعداد کمتر
+        self.assertEqual(wh.post(f"/api/purchase-requests/{rid}/approve/", {}, format="json").status_code, 403)
+        self.assertEqual(sales.post(f"/api/purchase-requests/{rid}/reject/", {}, format="json").status_code, 400)
+        self.assertEqual(sales.post(f"/api/purchase-requests/{rid}/approve/", {"quantity": 9}, format="json").status_code, 400)
+        ok = sales.post(f"/api/purchase-requests/{rid}/approve/", {"quantity": 2, "note": "مدارک کامل است"}, format="json")
+        self.assertEqual((ok.status_code, ok.data["status"], ok.data["quantity"]), (200, "approved", 2), ok.data)
+        self.assertEqual(sales.post(f"/api/purchase-requests/{rid}/reject/", {"note": "x"}, format="json").status_code, 400)   # دوباره بررسی نمی‌شود
+        mine = self.c(self.buyer).get(f"/api/my/requests/?store={self.fs.pk}")
+        self.assertEqual([(x["status"], x["quantity"]) for x in mine.data], [("approved", 2)])
+        # سفارش: بیش از تعداد تاییدشده رد می‌شود؛ تا سقف ثبت می‌شود و درخواست مصرف می‌شود
+        self.assertEqual(order(3).status_code, 400)
+        placed = order(2)
+        self.assertEqual(placed.status_code, 201, placed.data)
+        self.assertEqual(PurchaseRequest.objects.get(pk=rid).status, "ordered")
+        self.assertEqual(order(1).status_code, 400)                                         # سهمیه مصرف شد
+        # لغو سفارش پرداخت‌نشده، درخواست را برمی‌گرداند
+        from apps.shop import order_services
+        from apps.shop.orders import Order
+        order_services.release_unpaid_order(Order.objects.get(pk=placed.data["id"]), "آزمون")
+        self.assertEqual(PurchaseRequest.objects.get(pk=rid).status, "approved")
+
+    def test_tire_request_rejected_has_reason_for_customer(self):
+        from apps.shop.models import ShopProduct
+
+        tire = ShopProduct.objects.create(store=self.fs, name="لاستیک", price=10_000_000, status="approved", stock=5, needs_request=True)
+        rid = self._tire_form(tire).data["id"]
+        r = self.c(self.u["sales"]).post(f"/api/purchase-requests/{rid}/reject/", {"note": "تصویر کارت ملی خوانا نیست"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        mine = self.c(self.buyer).get("/api/my/requests/").data[0]
+        self.assertEqual((mine["status"], mine["review_note"]), ("rejected", "تصویر کارت ملی خوانا نیست"))
+        self.assertTrue(Notification.objects.filter(user=self.buyer, title="درخواست شما رد شد").exists())
+        self.assertEqual(self._tire_form(tire).status_code, 201)                              # بعد از رد می‌تواند دوباره ثبت کند
+
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000
         self.rice.save()

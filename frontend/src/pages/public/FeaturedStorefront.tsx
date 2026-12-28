@@ -201,6 +201,8 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                 const live = variants.filter((v) => !v.sold_out && v.is_available);
                 const from = Math.min(...(live.length ? live : variants).map((v) => v.price));
                 const maxOff = Math.max(0, ...(live.length ? live : variants).map((v) => v.discount_percent ?? 0));
+                const perKgs = (live.length ? live : variants).map((v) => (kgOf(v) > 0 ? Math.round(v.price / kgOf(v)) : 0)).filter((x) => x > 0);
+                const perKg = perKgs.length ? Math.min(...perKgs) : 0;
                 const inCart = variants.reduce((s, v) => s + (cart[`p${v.id}`] ?? 0), 0);
                 return (
                   <Card key={p.variant_group} className={cx("flex gap-3 p-3", !live.length && "opacity-70")}>
@@ -215,6 +217,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                       <div className="mt-1.5">
                         <div className="text-[11px] text-muted">شروع قیمت از</div>
                         <div className="font-bold tabular text-ok">{toman(from)}</div>
+                        {perKg > 0 && <div className="mt-0.5 text-[11px] text-muted">قیمت هر کیلو از <b className="tabular text-text">{toman(perKg)}</b></div>}
                       </div>
                       <div className="mt-auto pt-2">
                         <button onClick={() => setOpenGroup(p.variant_group!)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-xl bg-brand text-sm text-brand-ink">
@@ -324,7 +327,8 @@ export const capOf = (p: Pick<Product, "max_qty" | "per_user_limit">): number | 
 export const capNote = (p: Pick<Product, "max_qty" | "per_user_limit">): string => {
   const cap = capOf(p);
   if (cap == null) return "";
-  return p.per_user_limit != null && cap === p.per_user_limit ? `حداکثر ${num(cap)} عدد برای هر نفر` : `فقط ${num(cap)} عدد موجود است`;
+  // موجودی انبار به مشتری نشان داده نمی‌شود؛ فقط سقف هر نفر. (اگر موجودی سقف را تعیین کند، دکمهٔ «+» بی‌صدا قفل می‌شود.)
+  return p.per_user_limit != null && cap === p.per_user_limit ? `حداکثر ${num(cap)} عدد برای هر نفر` : "";
 };
 
 export function Stepper({ qty, onChange, max, full }: { qty: number; onChange: (q: number) => void; max?: number; full?: boolean }) {

@@ -107,7 +107,7 @@ class CourierViewSet(ScopedModelViewSet):
             try:
                 courier.fee_per_delivery = min(10**10, max(0, int(request.data["fee_per_delivery"])))
             except (TypeError, ValueError):
-                raise ValidationError({"fee_per_delivery": "کارمزد را به ریال و عدد وارد کنید."})
+                raise ValidationError({"fee_per_delivery": "کارمزد را به عدد وارد کنید."})
             courier.save(update_fields=["fee_per_delivery", "updated_at"])
         if "is_online" in request.data:
             courier.is_online = request.data["is_online"] in (True, "true", "True", 1, "1")
@@ -181,14 +181,14 @@ class CourierViewSet(ScopedModelViewSet):
         try:
             amount = int(request.data.get("amount"))
         except (TypeError, ValueError):
-            raise ValidationError({"amount": "مبلغ را به ریال وارد کنید."})
+            raise ValidationError({"amount": "مبلغ را به عدد وارد کنید."})
         led = erp_reports.courier_ledger(c)
         if amount <= 0:
             raise ValidationError({"amount": "مبلغ باید بیشتر از صفر باشد."})
         if kind == CourierSettlement.Kind.CASH_HANDOVER and amount > led["cash_on_hand"]:
-            raise ValidationError({"amount": f"مبلغ از وجه نقد دردست پیک ({led['cash_on_hand']:,} ریال) بیشتر است."})
+            raise ValidationError({"amount": f"مبلغ از وجه نقد دردست پیک ({led['cash_on_hand'] // 10:,} تومان) بیشتر است."})
         if kind == CourierSettlement.Kind.FEE_PAYOUT and amount > led["fee_due"]:
-            raise ValidationError({"amount": f"مبلغ از کارمزد پرداخت‌نشده ({led['fee_due']:,} ریال) بیشتر است."})
+            raise ValidationError({"amount": f"مبلغ از کارمزد پرداخت‌نشده ({led['fee_due'] // 10:,} تومان) بیشتر است."})
         CourierSettlement.objects.create(courier=c, kind=kind, amount=amount, note=(request.data.get("note") or "")[:200],
                                          created_by=request.user)
         return Response(erp_reports.courier_ledger(c), status=201)

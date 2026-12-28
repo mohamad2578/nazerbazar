@@ -117,7 +117,7 @@ class ShopProductSerializer(serializers.ModelSerializer):
         if v == 0 and request and self._unit(request) == "purchasing":
             return v        # واحد خرید کالا را بدون قیمت تعریف می‌کند؛ قیمت فروش را واحد فروش می‌گذارد
         if v < 1000:
-            raise serializers.ValidationError("قیمت باید دست‌کم ۱٬۰۰۰ ریال (۱۰۰ تومان) باشد.")
+            raise serializers.ValidationError("قیمت باید دست‌کم ۱۰۰ تومان باشد.")
         return v
 
     @staticmethod
@@ -398,7 +398,7 @@ class MyShopProductViewSet(ScopedModelViewSet):
         province = union.chamber.county.province_id
         reviewers = User.objects.filter(role=Role.SAMT, province_id=province)
         notify(reviewers, title,
-               f"«{product.name}» از فروشگاه {product.store.name} — {product.price:,} ریال",
+               f"«{product.name}» از فروشگاه {product.store.name} — {product.price // 10:,} تومان",
                "/panel/other-prices")
 
 
@@ -636,7 +636,7 @@ class ShopBundleSerializer(serializers.ModelSerializer):
 
     def validate_price(self, v):
         if v < 1000:
-            raise serializers.ValidationError("قیمت بسته باید دست‌کم ۱٬۰۰۰ ریال (۱۰۰ تومان) باشد.")
+            raise serializers.ValidationError("قیمت بسته باید دست‌کم ۱۰۰ تومان باشد.")
         return v
 
     def _check_items(self, items):

@@ -121,7 +121,7 @@ function ReportView({ rkey, onBack }: { rkey: string; onBack: () => void }) {
         </Card>
       )}
       {d?.truncated && <p className="text-xs text-warn">فقط {num(d.rows.length)} ردیف اول از {num(d.count)} ردیف نمایش داده شد؛ فایل اکسل همه‌ی ردیف‌ها را دارد.</p>}
-      {d && !d.truncated && d.rows.length > 0 && <p className="text-xs text-muted">{num(d.rows.length)} ردیف. مبلغ‌ها به تومان نمایش داده می‌شود؛ در فایل اکسل به ریال است.</p>}
+      {d && !d.truncated && d.rows.length > 0 && <p className="text-xs text-muted">{num(d.rows.length)} ردیف. مبلغ‌ها همه به تومان است.</p>}
     </div>
   );
 }

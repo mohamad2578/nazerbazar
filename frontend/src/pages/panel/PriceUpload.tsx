@@ -63,7 +63,7 @@ export default function PriceUpload() {
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold">۱) دریافت فایل اکسل</h2>
             <p className="mt-1 text-sm text-muted">
-              فایل شامل همه کالاهای حوزه شما به‌همراه نرخ فعلی است. فقط ستون «نرخ جدید (ریال)» را برای
+              فایل شامل همه کالاهای حوزه شما به‌همراه نرخ فعلی است. فقط ستون «نرخ جدید (تومان)» را برای
               کالاهایی که می‌خواهید تغییر کند پر کنید؛ بقیه را خالی بگذارید.
             </p>
             <Button className="mt-3" variant="secondary" icon={<Download className="size-4" />} loading={tpl.isPending} onClick={() => tpl.mutate()}>
@@ -145,7 +145,7 @@ export default function PriceUpload() {
                 </p>
               </>
             ) : (
-              <Empty title="تغییری برای اعمال پیدا نشد">ستون «نرخ جدید (ریال)» را در فایل پر کرده‌اید؟</Empty>
+              <Empty title="تغییری برای اعمال پیدا نشد">ستون «نرخ جدید (تومان)» را در فایل پر کرده‌اید؟</Empty>
             )}
           </div>
         )}

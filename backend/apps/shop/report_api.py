@@ -9,6 +9,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .data_exchange import _t
 from . import erp_reports, report_center, staff
 from .erp_api import _SafeWriter
 
@@ -36,6 +37,8 @@ def report_list(request):
 def _cell(v, typ):
     if v is None:
         return ""
+    if typ == "money" and isinstance(v, (int, float)):
+        return _t(v)                                    # ذخیره به ریال، خروجی به تومان
     if typ == "datetime" and isinstance(v, datetime):
         return timezone.localtime(v).strftime("%Y-%m-%d %H:%M") if timezone.is_aware(v) else v.strftime("%Y-%m-%d %H:%M")
     if isinstance(v, (date, datetime)):
@@ -67,7 +70,7 @@ def report_detail(request, key):
         for r in data["rows"]:
             w.writerow([_cell(r[c["key"]], c["type"]) for c in data["columns"]])
         if data["totals"]:
-            w.writerow(["جمع"] + [data["totals"].get(c["key"], "") for c in data["columns"][1:]])
+            w.writerow(["جمع"] + [_cell(data["totals"].get(c["key"]), c["type"]) for c in data["columns"][1:]])
         return out
     data["count"] = len(data["rows"])
     data["truncated"] = data["count"] > PREVIEW_ROWS

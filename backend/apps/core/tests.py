@@ -576,8 +576,9 @@ class SamtAndPriceApprovalTests(Base):
         rows = list(ws.iter_rows(min_row=2, values_only=True))
         self.assertEqual(rows[0][0], self.product.pk)
 
-        # پر کردن ستون «نرخ جدید» و بارگذاری
-        ws.cell(2, 6, 1_750_000)
+        self.assertEqual(rows[0][4], self.product.current_price // 10)           # فایل به تومان است
+        # پر کردن ستون «نرخ جدید» (تومان) و بارگذاری؛ در سامانه ریال ذخیره می‌شود
+        ws.cell(2, 6, 175_000)
         buf = BytesIO()
         wb.save(buf)
         upload = SimpleUploadedFile("p.xlsx", buf.getvalue())

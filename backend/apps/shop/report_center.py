@@ -47,8 +47,8 @@ def _name(u):
 
 def sales_daily(store, s, e, **_):
     rep = erp_reports.sales_report(store, s, e)
-    cols = [col("date", "تاریخ", "date"), col("orders", "تعداد سفارش تحویل‌شده", "int", total=True), col("revenue", "فروش کالا (ریال)", "money", "money", True),
-            col("cogs", "بهای تمام‌شده (ریال)", "money", "cost", True), col("profit", "سود ناخالص (ریال)", "money", "cost", True)]
+    cols = [col("date", "تاریخ", "date"), col("orders", "تعداد سفارش تحویل‌شده", "int", total=True), col("revenue", "فروش کالا (تومان)", "money", "money", True),
+            col("cogs", "بهای تمام‌شده (تومان)", "money", "cost", True), col("profit", "سود ناخالص (تومان)", "money", "cost", True)]
     return cols, [r for r in rep["series"] if r["orders"]]
 
 
@@ -58,8 +58,8 @@ def sales_by_product(store, s, e, **_):
     for r in rows:
         r["profit"] = r["revenue"] - r["cost"]
         r["margin"] = round(r["profit"] / r["revenue"] * 100, 1) if r["revenue"] else 0
-    cols = [col("name", "کالا"), col("qty", "تعداد فروش", "int", total=True), col("revenue", "فروش (ریال)", "money", "money", True),
-            col("cost", "بهای تمام‌شده (ریال)", "money", "cost", True), col("profit", "سود (ریال)", "money", "cost", True), col("margin", "حاشیه سود ٪", "pct", "cost")]
+    cols = [col("name", "کالا"), col("qty", "تعداد فروش", "int", total=True), col("revenue", "فروش (تومان)", "money", "money", True),
+            col("cost", "بهای تمام‌شده (تومان)", "money", "cost", True), col("profit", "سود (تومان)", "money", "cost", True), col("margin", "حاشیه سود ٪", "pct", "cost")]
     return cols, rows
 
 
@@ -67,7 +67,7 @@ def sales_by_customer(store, s, e, **_):
     qs = _delivered(store, s, e).values("customer", "customer_name", "customer_phone").annotate(
         orders=Count("pk"), total=Sum("total"), last=Max("delivered_at")).order_by("-total")
     rows = [{"name": r["customer_name"], "phone": r["customer_phone"], "orders": r["orders"], "total": r["total"], "last": r["last"]} for r in qs]
-    cols = [col("name", "مشتری"), col("phone", "تلفن"), col("orders", "تعداد سفارش", "int", total=True), col("total", "جمع خرید (ریال)", "money", "money", True),
+    cols = [col("name", "مشتری"), col("phone", "تلفن"), col("orders", "تعداد سفارش", "int", total=True), col("total", "جمع خرید (تومان)", "money", "money", True),
             col("last", "آخرین تحویل", "datetime")]
     return cols, rows
 
@@ -80,7 +80,7 @@ def orders_list(store, s, e, **_):
              "slot": delivery_mod.slot_label(o) if o.delivery == Order.Delivery.DELIVERY else "", "courier": _name(o.courier.user) if o.courier_id else ""}
             for o in qs[:MAX_ROWS]]
     cols = [col("code", "کد سفارش"), col("created", "ثبت", "datetime"), col("customer", "مشتری"), col("phone", "تلفن"), col("delivery", "نوع تحویل"),
-            col("status", "وضعیت"), col("payment", "پرداخت"), col("total", "مبلغ (ریال)", "money", "money", True), col("slot", "زمان تحویل"), col("courier", "پیک")]
+            col("status", "وضعیت"), col("payment", "پرداخت"), col("total", "مبلغ (تومان)", "money", "money", True), col("slot", "زمان تحویل"), col("courier", "پیک")]
     return cols, rows
 
 
@@ -88,7 +88,7 @@ def orders_by_status(store, s, e, **_):
     qs = Order.objects.filter(store=store, created_at__date__gte=s, created_at__date__lte=e).values("status").annotate(n=Count("pk"), total=Sum("total"))
     label = dict(Order.Status.choices)
     rows = [{"status": label.get(r["status"], r["status"]), "n": r["n"], "total": r["total"] or 0} for r in qs]
-    cols = [col("status", "وضعیت"), col("n", "تعداد", "int", total=True), col("total", "جمع مبلغ (ریال)", "money", "money", True)]
+    cols = [col("status", "وضعیت"), col("n", "تعداد", "int", total=True), col("total", "جمع مبلغ (تومان)", "money", "money", True)]
     return cols, rows
 
 
@@ -98,15 +98,15 @@ def cancellations(store, s, e, **_):
     rows = [{"code": o.code, "created": o.created_at, "customer": o.customer_name, "total": o.total,
              "reason": ev[o.pk].note if o.pk in ev else "", "at": ev[o.pk].created_at if o.pk in ev else None, "by": _name(ev[o.pk].actor) if o.pk in ev else ""}
             for o in qs[:MAX_ROWS]]
-    cols = [col("code", "کد سفارش"), col("created", "ثبت", "datetime"), col("customer", "مشتری"), col("total", "مبلغ (ریال)", "money", "money", True),
+    cols = [col("code", "کد سفارش"), col("created", "ثبت", "datetime"), col("customer", "مشتری"), col("total", "مبلغ (تومان)", "money", "money", True),
             col("reason", "دلیل لغو"), col("at", "زمان لغو", "datetime"), col("by", "لغوکننده")]
     return cols, rows
 
 
 def coupons(store, s, e, **_):
     rows = [r for r in erp_analytics.coupon_report(store, s, e)]
-    cols = [col("code", "کد تخفیف"), col("uses", "تعداد استفاده", "int", total=True), col("discount", "جمع تخفیف (ریال)", "money", "money", True),
-            col("sales", "فروش سفارش‌ها (ریال)", "money", "money", True)]
+    cols = [col("code", "کد تخفیف"), col("uses", "تعداد استفاده", "int", total=True), col("discount", "جمع تخفیف (تومان)", "money", "money", True),
+            col("sales", "فروش سفارش‌ها (تومان)", "money", "money", True)]
     return cols, rows
 
 
@@ -129,8 +129,8 @@ def couriers(store, s, e, **_):
     rows = erp_analytics.courier_performance(store, s, e)
     cols = [col("name", "پیک"), col("deliveries", "تحویل موفق", "int", total=True), col("failed", "تحویل ناموفق", "int", total=True), col("success_rate", "نرخ موفقیت ٪", "pct"),
             col("avg_delivery_min", "میانگین مدت تحویل (دقیقه)", "int"), col("avg_pickup_wait_min", "میانگین انتظار تحویل به پیک (دقیقه)", "int"),
-            col("sales", "جمع فروش تحویلی (ریال)", "money", "money", True), col("fees", "کارمزد (ریال)", "money", "money", True),
-            col("cash_on_hand", "نقد دردست (ریال)", "money", "money", True), col("fee_due", "کارمزد معوق (ریال)", "money", "money", True)]
+            col("sales", "جمع فروش تحویلی (تومان)", "money", "money", True), col("fees", "کارمزد (تومان)", "money", "money", True),
+            col("cash_on_hand", "نقد دردست (تومان)", "money", "money", True), col("fee_due", "کارمزد معوق (تومان)", "money", "money", True)]
     return cols, rows
 
 
@@ -142,7 +142,7 @@ def purchase_invoices(store, s, e, **_):
     rows = [{"date": i.date, "number": i.number, "supplier": i.supplier.name, "n": i.n, "total": i.total, "paid": paid.get(i.pk, 0) or 0,
              "left": max(0, i.total - (paid.get(i.pk, 0) or 0)), "status": "باطل‌شده" if i.voided_at else ""} for i in qs[:MAX_ROWS]]
     cols = [col("date", "تاریخ", "date"), col("number", "شماره فاکتور"), col("supplier", "تامین‌کننده"), col("n", "تعداد اقلام", "int"),
-            col("total", "جمع (ریال)", "money", "cost", True), col("paid", "پرداخت‌شده (ریال)", "money", "cost", True), col("left", "مانده (ریال)", "money", "cost", True),
+            col("total", "جمع (تومان)", "money", "cost", True), col("paid", "پرداخت‌شده (تومان)", "money", "cost", True), col("left", "مانده (تومان)", "money", "cost", True),
             col("status", "وضعیت")]
     return cols, rows
 
@@ -151,8 +151,8 @@ def purchase_by_supplier(store, s, e, **_):
     qs = PurchaseInvoice.objects.filter(store=store, date__gte=s, date__lte=e, voided_at__isnull=True).values("supplier", "supplier__name").annotate(n=Count("pk"), total=Sum("total")).order_by("-total")
     bal = erp_reports.supplier_balances(store)
     rows = [{"name": r["supplier__name"], "n": r["n"], "total": r["total"], "balance": bal.get(r["supplier"], {}).get("balance", 0)} for r in qs]
-    cols = [col("name", "تامین‌کننده"), col("n", "تعداد فاکتور", "int", total=True), col("total", "جمع خرید در بازه (ریال)", "money", "cost", True),
-            col("balance", "مانده بدهی کل تا امروز (ریال)", "money", "cost", True)]
+    cols = [col("name", "تامین‌کننده"), col("n", "تعداد فاکتور", "int", total=True), col("total", "جمع خرید در بازه (تومان)", "money", "cost", True),
+            col("balance", "مانده بدهی کل تا امروز (تومان)", "money", "cost", True)]
     return cols, rows
 
 
@@ -164,8 +164,8 @@ def purchase_by_product(store, s, e, **_):
         spend = sum(q * c for q, c in its)
         rows.append({"name": r["product__name"], "qty": r["qty"], "n": r["n"], "spend": spend, "avg": round(spend / r["qty"]) if r["qty"] else 0, "last": its[-1][1]})
     rows.sort(key=lambda r: -r["spend"])
-    cols = [col("name", "کالا"), col("qty", "تعداد خریداری‌شده", "int", total=True), col("n", "تعداد فاکتور", "int"), col("spend", "جمع هزینه (ریال)", "money", "cost", True),
-            col("avg", "میانگین قیمت واحد (ریال)", "money", "cost"), col("last", "آخرین قیمت واحد (ریال)", "money", "cost")]
+    cols = [col("name", "کالا"), col("qty", "تعداد خریداری‌شده", "int", total=True), col("n", "تعداد فاکتور", "int"), col("spend", "جمع هزینه (تومان)", "money", "cost", True),
+            col("avg", "میانگین قیمت واحد (تومان)", "money", "cost"), col("last", "آخرین قیمت واحد (تومان)", "money", "cost")]
     return cols, rows
 
 
@@ -180,16 +180,16 @@ def cost_changes(store, s, e, **_):
         rows.append({"name": v["name"], "first": c[0], "last": c[-1], "min": min(c), "max": max(c), "n": len(c),
                      "change": round((c[-1] - c[0]) / c[0] * 100, 1) if c[0] else None})
     rows.sort(key=lambda r: -(abs(r["change"]) if r["change"] is not None else 0))
-    cols = [col("name", "کالا"), col("n", "تعداد خرید", "int"), col("first", "اولین قیمت (ریال)", "money", "cost"), col("last", "آخرین قیمت (ریال)", "money", "cost"),
-            col("min", "کمترین (ریال)", "money", "cost"), col("max", "بیشترین (ریال)", "money", "cost"), col("change", "تغییر ٪", "pct", "cost")]
+    cols = [col("name", "کالا"), col("n", "تعداد خرید", "int"), col("first", "اولین قیمت (تومان)", "money", "cost"), col("last", "آخرین قیمت (تومان)", "money", "cost"),
+            col("min", "کمترین (تومان)", "money", "cost"), col("max", "بیشترین (تومان)", "money", "cost"), col("change", "تغییر ٪", "pct", "cost")]
     return cols, rows
 
 
 def supplier_balances(store, **_):
     bal = erp_reports.supplier_balances(store)
     rows = [{"name": s.name, "phone": s.phone, **bal.get(s.pk, {"purchased": 0, "paid": 0, "balance": 0})} for s in Supplier.objects.filter(store=store).order_by("name")]
-    cols = [col("name", "تامین‌کننده"), col("phone", "تلفن"), col("purchased", "جمع خرید (ریال)", "money", "cost", True), col("paid", "جمع پرداخت (ریال)", "money", "cost", True),
-            col("balance", "مانده بدهی (ریال)", "money", "cost", True)]
+    cols = [col("name", "تامین‌کننده"), col("phone", "تلفن"), col("purchased", "جمع خرید (تومان)", "money", "cost", True), col("paid", "جمع پرداخت (تومان)", "money", "cost", True),
+            col("balance", "مانده بدهی (تومان)", "money", "cost", True)]
     return cols, rows
 
 
@@ -198,7 +198,7 @@ def reorder(store, **_):
     rows = [{**r, "urgency": lab.get(r["urgency"], r["urgency"])} for r in erp_analytics.reorder_suggestions(store)]
     cols = [col("name", "کالا"), col("urgency", "وضعیت"), col("stock", "موجودی", "int"), col("min_stock", "حد سفارش", "int"), col("sold_30d", "فروش ۳۰ روز", "int"),
             col("cover_days", "روز پوشش"), col("suggested_qty", "تعداد پیشنهادی خرید", "int", total=True), col("supplier_name", "آخرین تامین‌کننده"),
-            col("estimate", "برآورد هزینه (ریال)", "money", "cost", True)]
+            col("estimate", "برآورد هزینه (تومان)", "money", "cost", True)]
     return cols, rows
 
 
@@ -209,9 +209,9 @@ _ST = {"ok": "موجود", "low": "کمبود", "out": "ناموجود", "unlimi
 
 def _stock_cols():
     return [col("name", "کالا"), col("brand", "برند"), col("sku", "کد کالا"), col("shelf", "قفسه"), col("unit_display", "واحد"), col("stock", "موجودی", "int"),
-            col("min_stock", "حد سفارش", "int"), col("status", "وضعیت"), col("cost_price", "قیمت تمام‌شده (ریال)", "money", "cost"),
-            col("value", "ارزش موجودی (ریال)", "money", "cost", True), col("consumer_price", "قیمت مصرف‌کننده (ریال)", "money", "money"), col("price", "قیمت فروش (ریال)", "money", "money"),
-            col("sale_value", "ارزش به قیمت فروش (ریال)", "money", "money", True)]
+            col("min_stock", "حد سفارش", "int"), col("status", "وضعیت"), col("cost_price", "قیمت تمام‌شده (تومان)", "money", "cost"),
+            col("value", "ارزش موجودی (تومان)", "money", "cost", True), col("consumer_price", "قیمت مصرف‌کننده (تومان)", "money", "money"), col("price", "قیمت فروش (تومان)", "money", "money"),
+            col("sale_value", "ارزش به قیمت فروش (تومان)", "money", "money", True)]
 
 
 def stock_status(store, **_):
@@ -229,7 +229,7 @@ def movements(store, s, e, **_):
     rows = [{"at": m.created_at, "product": m.product.name, "kind": m.get_kind_display(), "qty": m.qty, "after": m.balance_after, "unit_cost": m.unit_cost,
              "ref": m.ref, "note": m.note, "by": _name(m.by)} for m in qs[:MAX_ROWS]]
     cols = [col("at", "زمان", "datetime"), col("product", "کالا"), col("kind", "نوع حرکت"), col("qty", "تعداد", "int"), col("after", "موجودی پس از حرکت", "int"),
-            col("unit_cost", "قیمت تمام‌شده واحد (ریال)", "money", "cost"), col("ref", "مرجع"), col("note", "توضیح"), col("by", "ثبت‌کننده")]
+            col("unit_cost", "قیمت تمام‌شده واحد (تومان)", "money", "cost"), col("ref", "مرجع"), col("note", "توضیح"), col("by", "ثبت‌کننده")]
     return cols, rows
 
 
@@ -238,7 +238,7 @@ def waste(store, s, e, **_):
     qs = StockMovement.objects.filter(store=store, kind__in=(K.DAMAGE, K.SUPPLIER_RETURN, K.ADJUST), created_at__date__gte=s, created_at__date__lte=e).select_related("product", "by").order_by("-created_at")
     rows = [{"at": m.created_at, "product": m.product.name, "kind": m.get_kind_display(), "qty": m.qty, "value": abs(m.qty) * m.unit_cost, "note": m.note, "by": _name(m.by)}
             for m in qs[:MAX_ROWS]]
-    cols = [col("at", "زمان", "datetime"), col("product", "کالا"), col("kind", "نوع"), col("qty", "تعداد (منفی = کسر)", "int"), col("value", "ارزش (ریال)", "money", "cost", True),
+    cols = [col("at", "زمان", "datetime"), col("product", "کالا"), col("kind", "نوع"), col("qty", "تعداد (منفی = کسر)", "int"), col("value", "ارزش (تومان)", "money", "cost", True),
             col("note", "توضیح"), col("by", "ثبت‌کننده")]
     return cols, rows
 
@@ -250,7 +250,7 @@ def dead_stock(store, **_):
     rows = [{"name": r["name"], "shelf": r["shelf"], "stock": r["stock"], "last": last.get(r["id"]), "value": r["value"]}
             for r in erp_reports.inventory_rows(store) if (r["stock"] or 0) > 0 and r["id"] not in sold]
     rows.sort(key=lambda r: -r["value"])
-    cols = [col("name", "کالا"), col("shelf", "قفسه"), col("stock", "موجودی", "int"), col("last", "آخرین فروش", "datetime"), col("value", "ارزش راکد (ریال)", "money", "cost", True)]
+    cols = [col("name", "کالا"), col("shelf", "قفسه"), col("stock", "موجودی", "int"), col("last", "آخرین فروش", "datetime"), col("value", "ارزش راکد (تومان)", "money", "cost", True)]
     return cols, rows
 
 
@@ -262,7 +262,7 @@ def expiry(store, days=60, **_):
             rows.append({"state": label, "name": r["name"], "shelf": r["shelf"], "qty": r["qty"], "expiry": r["expiry_date"], "left": r["days_left"],
                          "batch": r["batch_no"], "brand": r["brand"], "value": r["qty"] * (r["unit_cost"] or 0)})
     cols = [col("state", "وضعیت"), col("name", "کالا"), col("shelf", "قفسه"), col("qty", "تعداد", "int", total=True), col("expiry", "تاریخ انقضا", "date"), col("left", "روز مانده", "int"),
-            col("batch", "شماره بچ"), col("brand", "برند"), col("value", "ارزش (ریال)", "money", "cost", True)]
+            col("batch", "شماره بچ"), col("brand", "برند"), col("value", "ارزش (تومان)", "money", "cost", True)]
     return cols, rows
 
 

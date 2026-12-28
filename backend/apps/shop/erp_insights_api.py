@@ -16,6 +16,7 @@ from rest_framework.response import Response
 
 from apps.orgs.models import Store
 
+from .data_exchange import _t
 from . import coupons, erp_analytics, erp_crm, erp_reports
 from .erp import Coupon, CustomerNote
 from . import staff
@@ -252,25 +253,25 @@ def export_insights(request, name):
     out.write("﻿")
     w = _SafeWriter(csv.writer(out))
     if name == "customers":
-        w.writerow(["نام", "موبایل", "بخش", "سفارش", "تحویل‌شده", "خرج‌کرده (ریال)", "میانگین سفارش", "اولین خرید", "آخرین خرید",
+        w.writerow(["نام", "موبایل", "بخش", "سفارش", "تحویل‌شده", "خرج‌کرده (تومان)", "میانگین سفارش (تومان)", "اولین خرید", "آخرین خرید",
                     "روز از آخرین خرید", "لغو", "برچسب‌ها", "یادداشت"])
         for r in erp_crm.filtered(erp_crm.customer_rows(store), request.query_params):
-            w.writerow([r["name"], r["phone"], erp_crm.SEGMENTS[r["segment"]], r["orders"], r["delivered"], r["spent"], r["avg_order"],
+            w.writerow([r["name"], r["phone"], erp_crm.SEGMENTS[r["segment"]], r["orders"], r["delivered"], _t(r["spent"]), _t(r["avg_order"]),
                         r["first_order"][:10], r["last_order"][:10], r["days_since_last"], r["canceled"], "،".join(r["tags"]), r["note"]])
     elif name == "reorder":
-        w.writerow(["کالا", "موجودی", "حد سفارش", "فروش ۳۰ روز", "پوشش (روز)", "مقدار پیشنهادی", "قیمت واحد", "برآورد (ریال)", "تامین‌کننده قبلی"])
+        w.writerow(["کالا", "موجودی", "حد سفارش", "فروش ۳۰ روز", "پوشش (روز)", "مقدار پیشنهادی", "قیمت واحد (تومان)", "برآورد (تومان)", "تامین‌کننده قبلی"])
         for r in erp_analytics.reorder_suggestions(store):
             w.writerow([r["name"], r["stock"], r["min_stock"], r["sold_30d"], r["cover_days"], r["suggested_qty"],
-                        "" if _hide_cost(request) else r["unit_cost"], "" if _hide_cost(request) else r["estimate"], r["supplier_name"]])
+                        "" if _hide_cost(request) else _t(r["unit_cost"]), "" if _hide_cost(request) else _t(r["estimate"]), r["supplier_name"]])
     elif name == "products":
-        w.writerow(["کالا", "تعداد", "درآمد", "بهای تمام‌شده", "سود", "حاشیه ٪", "سهم ٪", "ABC"])
+        w.writerow(["کالا", "تعداد", "درآمد (تومان)", "بهای تمام‌شده (تومان)", "سود (تومان)", "حاشیه ٪", "سهم ٪", "ABC"])
         for r in erp_analytics.products_analysis(store, start, end)["items"]:
-            w.writerow([r["name"], r["qty"], r["revenue"], r["cost"], r["profit"], r["margin"], r["share"], r["abc"]])
+            w.writerow([r["name"], r["qty"], _t(r["revenue"]), _t(r["cost"]), _t(r["profit"]), r["margin"], r["share"], r["abc"]])
     elif name == "aging":
-        w.writerow(["تامین‌کننده", "تلفن", "مانده (ریال)", "۰-۳۰", "۳۱-۶۰", "۶۱-۹۰", "۹۰+", "قدیمی‌ترین (روز)"])
+        w.writerow(["تامین‌کننده", "تلفن", "مانده (تومان)", "۰-۳۰", "۳۱-۶۰", "۶۱-۹۰", "۹۰+", "قدیمی‌ترین (روز)"])
         for r in erp_analytics.supplier_aging(store)["suppliers"]:
             b = r["buckets"]
-            w.writerow([r["name"], r["phone"], r["balance"], b["0-30"], b["31-60"], b["61-90"], b["90+"], r["oldest_days"]])
+            w.writerow([r["name"], r["phone"], _t(r["balance"]), _t(b["0-30"]), _t(b["31-60"]), _t(b["61-90"]), _t(b["90+"]), r["oldest_days"]])
     else:
         raise ValidationError({"detail": "گزارش نامعتبر است."})
     return out

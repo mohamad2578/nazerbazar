@@ -43,12 +43,12 @@ def validate_offer_price(product: Product, price: int) -> None:
     if not product.current_price:
         raise ValidationError({"price": "اتحادیه هنوز نرخی برای این کالا تعیین نکرده است."})
     if price > product.current_price:
-        raise ValidationError({"price": f"قیمت نمی‌تواند بیشتر از نرخ اتحادیه ({product.current_price:,} ریال) باشد."})
+        raise ValidationError({"price": f"قیمت نمی‌تواند بیشتر از نرخ اتحادیه ({product.current_price // 10:,} تومان) باشد."})
     if price < product.min_allowed_price:
         raise ValidationError(
             {
                 "price": f"حداکثر {product.max_discount_percent}٪ کمتر از نرخ اتحادیه مجاز است "
-                f"(حداقل {product.min_allowed_price:,} ریال)."
+                f"(حداقل {product.min_allowed_price // 10:,} تومان)."
             }
         )
 
@@ -103,7 +103,7 @@ def set_official_price(product: Product, price: int, by: User, max_discount=None
         notify(
             reviewers,
             f"نرخ جدید در انتظار تایید: {product.name}",
-            f"{product.union.name} نرخ {price:,} ریال را ثبت کرد و منتظر تایید شماست.",
+            f"{product.union.name} نرخ {price // 10:,} تومان را ثبت کرد و منتظر تایید شماست.",
             "/panel/price-approvals",
         )
         return record
@@ -133,7 +133,7 @@ def review_price(record: OfficialPrice, by: User, approve: bool, note: str = "")
     if approve:
         _apply_price(record, product, record.max_discount_percent)
         notify(union_users, f"نرخ «{product.name}» تایید شد",
-               f"نرخ {record.price:,} ریال اعمال شد. {note}".strip(), "/panel/products")
+               f"نرخ {record.price // 10:,} تومان اعمال شد. {note}".strip(), "/panel/products")
     else:
         notify(union_users, f"نرخ «{product.name}» رد شد", note, "/panel/products")
     return record
@@ -176,7 +176,7 @@ def _apply_price(record: OfficialPrice, product: Product, discount: int) -> None
         notify(
             owners,
             f"تغییر حداکثر قیمت «{product.name}»",
-            f"حداکثر قیمت جدید {price:,} ریال است. حداکثر ظرف {hours} ساعت وارد پنل شوید و قیمت خود را "
+            f"حداکثر قیمت جدید {price // 10:,} تومان است. حداکثر ظرف {hours} ساعت وارد پنل شوید و قیمت خود را "
             "تایید یا کم کنید؛ در غیر این صورت قیمت اعلامی قبلی شما باقی می‌ماند و مسئولیت آن با فروشگاه است.",
             "/panel/prices",
         )

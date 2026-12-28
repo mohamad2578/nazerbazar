@@ -313,7 +313,7 @@ def _notify_store(order: Order) -> None:
 
     staff.notify_units(
         order.store, ["sales"], f"سفارش جدید {order.code}",
-        f"{order.customer_name} — {order.total:,} ریال ({order.items.count()} قلم)؛ منتظر تایید واحد فروش", "/panel/orders",
+        f"{order.customer_name} — {order.total // 10:,} تومان ({order.items.count()} قلم)؛ منتظر تایید واحد فروش", "/panel/orders",
     )
 
 

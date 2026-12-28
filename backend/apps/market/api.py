@@ -148,7 +148,7 @@ class ProductViewSet(ScopedModelViewSet):
         try:
             price = int(request.data.get("price"))
         except (TypeError, ValueError):
-            raise ValidationError({"price": "نرخ را به ریال وارد کنید."})
+            raise ValidationError({"price": "نرخ را به عدد وارد کنید."})
         record = services.set_official_price(
             product, price, request.user, request.data.get("max_discount_percent"), request.data.get("note", "")
         )
@@ -178,7 +178,7 @@ class ProductViewSet(ScopedModelViewSet):
             except (TypeError, ValueError):
                 price = 0
             if not title or price < 1:
-                raise ValidationError({"detail": f"ردیف {i}: شرح خدمت و تعرفه (ریال) را درست وارد کنید."})
+                raise ValidationError({"detail": f"ردیف {i}: شرح خدمت و تعرفه را درست وارد کنید."})
             rows.append(ServiceTariff(product=product, order=i, title=title[:300], price=price))
         with transaction.atomic():
             product.tariffs.all().delete()

@@ -15,6 +15,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
 from . import erp_reports, inventory, staff
+from .data_exchange import _t
 from .erp import Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier, SupplierPayment
 from .models import ShopProduct
 
@@ -505,50 +506,50 @@ def export_csv(request, name):
     w = _SafeWriter(csv.writer(out))
     if name == "sales":
         rep = erp_reports.sales_report(store, start, end)
-        w.writerow(["تاریخ", "تعداد سفارش", "درآمد کالا (ریال)", "بهای تمام‌شده (ریال)", "سود ناخالص (ریال)"])
+        w.writerow(["تاریخ", "تعداد سفارش", "درآمد کالا (تومان)", "بهای تمام‌شده (تومان)", "سود ناخالص (تومان)"])
         for r in rep["series"]:
-            w.writerow([r["date"], r["orders"], r["revenue"], r["cogs"], r["profit"]])
+            w.writerow([r["date"], r["orders"], _t(r["revenue"]), _t(r["cogs"]), _t(r["profit"])])
         w.writerow([])
-        w.writerow(["کالا", "تعداد فروش", "درآمد (ریال)", "بهای تمام‌شده (ریال)", "سود (ریال)", "حاشیه سود ٪"])
+        w.writerow(["کالا", "تعداد فروش", "درآمد (تومان)", "بهای تمام‌شده (تومان)", "سود (تومان)", "حاشیه سود ٪"])
         for r in rep["by_product"]:
-            w.writerow([r["name"], r["qty"], r["revenue"], r["cost"], r["profit"], r["margin"]])
+            w.writerow([r["name"], r["qty"], _t(r["revenue"]), _t(r["cost"]), _t(r["profit"]), r["margin"]])
     elif name == "inventory":
-        w.writerow(["کالا", "برند", "کد کالا", "قفسه", "موجودی", "حد سفارش", "قیمت تمام‌شده", "قیمت فروش", "ارزش موجودی (تمام‌شده)", "وضعیت"])
+        w.writerow(["کالا", "برند", "کد کالا", "قفسه", "موجودی", "حد سفارش", "قیمت تمام‌شده (تومان)", "قیمت فروش (تومان)", "ارزش موجودی - تمام‌شده (تومان)", "وضعیت"])
         hide = _hide_cost(request)
         for r in erp_reports.inventory_rows(store):
             w.writerow([r["name"], r["brand"], r["sku"], r["shelf"], r["stock"] if r["stock"] is not None else "نامحدود", r["min_stock"],
-                        "" if hide else r["cost_price"], r["price"], "" if hide else r["value"], r["status"]])
+                        "" if hide else _t(r["cost_price"]), _t(r["price"]), "" if hide else _t(r["value"]), r["status"]])
     elif name == "movements":
-        w.writerow(["زمان", "کالا", "نوع", "تعداد", "قیمت واحد", "موجودی پس از حرکت", "مرجع", "توضیح"])
+        w.writerow(["زمان", "کالا", "نوع", "تعداد", "قیمت واحد (تومان)", "موجودی پس از حرکت", "مرجع", "توضیح"])
         for m in StockMovement.objects.filter(store=store, created_at__date__gte=start, created_at__date__lte=end).select_related("product"):
             w.writerow([m.created_at.strftime("%Y-%m-%d %H:%M"), m.product.name, m.get_kind_display(), m.qty,
-                        "" if _hide_cost(request) else m.unit_cost, m.balance_after,
+                        "" if _hide_cost(request) else _t(m.unit_cost), m.balance_after,
                         m.ref, m.note])
     elif name == "expenses":
-        w.writerow(["تاریخ", "دسته", "مبلغ (ریال)", "شرح"])
+        w.writerow(["تاریخ", "دسته", "مبلغ (تومان)", "شرح"])
         for e in Expense.objects.filter(store=store, date__gte=start, date__lte=end):
-            w.writerow([e.date, e.get_category_display(), e.amount, e.note])
+            w.writerow([e.date, e.get_category_display(), _t(e.amount), e.note])
     elif name == "purchases":
-        w.writerow(["تاریخ", "شماره", "تامین‌کننده", "جمع (ریال)", "پرداخت‌شده (ریال)"])
+        w.writerow(["تاریخ", "شماره", "تامین‌کننده", "جمع (تومان)", "پرداخت‌شده (تومان)"])
         for i in PurchaseInvoice.objects.filter(store=store, date__gte=start, date__lte=end).select_related("supplier").prefetch_related("payments"):
-            w.writerow([i.date, i.number, i.supplier.name, i.total, sum(p.amount for p in i.payments.all())])
+            w.writerow([i.date, i.number, i.supplier.name, _t(i.total), _t(sum(p.amount for p in i.payments.all()))])
     elif name == "purchase_items":
-        w.writerow(["تاریخ", "شماره فاکتور", "تامین‌کننده", "کالا", "برند", "شرکت", "تعداد", "قیمت واحد (ریال)", "جمع ردیف (ریال)",
+        w.writerow(["تاریخ", "شماره فاکتور", "تامین‌کننده", "کالا", "برند", "شرکت", "تعداد", "قیمت واحد (تومان)", "جمع ردیف (تومان)",
                     "گروه‌بندی", "تعداد در گروه", "شماره بچ", "تاریخ تولید", "تاریخ انقضا", "وضعیت"])
         items = PurchaseItem.objects.filter(invoice__store=store, invoice__date__gte=start, invoice__date__lte=end).select_related("invoice__supplier", "product").order_by("invoice__date", "invoice_id", "id")
         for it in items:
-            w.writerow([it.invoice.date, it.invoice.number, it.invoice.supplier.name, it.product.name, it.brand, it.company, it.qty, it.unit_cost, it.line_total,
+            w.writerow([it.invoice.date, it.invoice.number, it.invoice.supplier.name, it.product.name, it.brand, it.company, it.qty, _t(it.unit_cost), _t(it.line_total),
                         it.pack_label, it.pack_size if it.pack_label else "", it.batch_no, it.production_date or "", it.expiry_date or "",
                         "باطل‌شده" if it.invoice.voided_at else ""])
     elif name == "suppliers":
         from django.db.models import Sum
 
-        w.writerow(["تامین‌کننده", "تلفن", "نشانی", "فعال", "جمع خرید (ریال)", "جمع پرداخت (ریال)", "مانده بدهی (ریال)"])
+        w.writerow(["تامین‌کننده", "تلفن", "نشانی", "فعال", "جمع خرید (تومان)", "جمع پرداخت (تومان)", "مانده بدهی (تومان)"])
         bought = dict(PurchaseInvoice.objects.filter(store=store, voided_at__isnull=True).values_list("supplier").annotate(t=Sum("total")))
         paid = dict(SupplierPayment.objects.filter(store=store).values_list("supplier").annotate(t=Sum("amount")))
         for s in Supplier.objects.filter(store=store).order_by("name"):
             b, p = bought.get(s.pk, 0) or 0, paid.get(s.pk, 0) or 0
-            w.writerow([s.name, s.phone, s.address, "بله" if s.is_active else "خیر", b, p, b - p])
+            w.writerow([s.name, s.phone, s.address, "بله" if s.is_active else "خیر", _t(b), _t(p), _t(b - p)])
     elif name == "expiry":
         from . import erp_expiry
 
@@ -558,11 +559,11 @@ def export_csv(request, name):
             days = 60
         rep = erp_expiry.expiry_report(store, days)
         hide = _hide_cost(request)
-        w.writerow(["وضعیت", "کالا", "قفسه", "تعداد", "تاریخ انقضا", "روز مانده", "شماره بچ", "برند", "شرکت", "تاریخ خرید", "قیمت تمام‌شده"])
+        w.writerow(["وضعیت", "کالا", "قفسه", "تعداد", "تاریخ انقضا", "روز مانده", "شماره بچ", "برند", "شرکت", "تاریخ خرید", "قیمت تمام‌شده (تومان)"])
         for label, rows in (("منقضی‌شده", rep["expired"]), ("نزدیک به انقضا", rep["soon"])):
             for r in rows:
                 w.writerow([label, r["name"], r["shelf"], r["qty"], r["expiry_date"], r["days_left"], r["batch_no"], r["brand"], r["company"],
-                            r["purchased_on"], "" if hide else r["unit_cost"]])
+                            r["purchased_on"], "" if hide else _t(r["unit_cost"])])
     else:
         raise ValidationError({"detail": "گزارش نامعتبر است."})
     return out

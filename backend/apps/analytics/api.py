@@ -302,9 +302,9 @@ EXPORTS = {
         ("price_changes_30d", "تغییر نرخ ۳۰ روز"), ("complaints", "شکایات"), ("complaints_open", "شکایت باز"),
         ("avg_resolution_hours", "میانگین رسیدگی (ساعت)"),
     ]),
-    "counties": ("وضعیت شهرستان‌ها", _county_rows, [
+    "counties": ("وضعیت شهرستان‌ها", lambda r: [{**x, "basket_total": x["basket_total"] // 10 if x.get("basket_total") is not None else None} for x in _county_rows(r)], [
         ("name", "شهرستان"), ("province", "استان"), ("stores_active", "فروشگاه فعال"), ("offers", "قیمت ثبت‌شده"),
-        ("avg_discount_percent", "میانگین تخفیف٪"), ("complaints", "شکایات"), ("basket_total", "سبد خانوار (ریال)"),
+        ("avg_discount_percent", "میانگین تخفیف٪"), ("complaints", "شکایات"), ("basket_total", "سبد خانوار (تومان)"),
         ("stores_per_10k", "فروشگاه به ازای ۱۰هزار نفر"),
     ]),
     "stores": ("فروشگاه‌ها", lambda r: [
@@ -317,23 +317,23 @@ EXPORTS = {
         ("phone", "تلفن"), ("address", "نشانی"), ("rating", "امتیاز"), ("offers", "تعداد قیمت"), ("complaints", "شکایات"),
     ]),
     "prices": ("حداکثر قیمت‌ها", lambda r: [
-        {"name": p.name, "union": p.union.name, "unit": p.get_unit_display(), "price": p.current_price,
-         "min": p.min_allowed_price, "changed": timezone.localtime(p.price_changed_at).strftime("%Y-%m-%d %H:%M") if p.price_changed_at else ""}
+        {"name": p.name, "union": p.union.name, "unit": p.get_unit_display(), "price": p.current_price // 10,
+         "min": p.min_allowed_price // 10, "changed": timezone.localtime(p.price_changed_at).strftime("%Y-%m-%d %H:%M") if p.price_changed_at else ""}
         for p in S(Product.objects.filter(is_active=True).select_related("union"), r)
     ], [
-        ("name", "کالا"), ("union", "اتحادیه"), ("unit", "واحد"), ("price", "حداکثر قیمت (ریال)"),
-        ("min", "حداقل مجاز (ریال)"), ("changed", "آخرین تغییر"),
+        ("name", "کالا"), ("union", "اتحادیه"), ("unit", "واحد"), ("price", "حداکثر قیمت (تومان)"),
+        ("min", "حداقل مجاز (تومان)"), ("changed", "آخرین تغییر"),
     ]),
     "complaints": ("شکایات", lambda r: [
         {"code": c.tracking_code, "kind": c.get_kind_display(), "status": c.get_status_display(),
          "store": c.store.name if c.store else c.shop_name, "product": c.product.name if c.product else "",
-         "union": c.union.name if c.union else "", "paid": c.paid_price, "official": c.official_price,
+         "union": c.union.name if c.union else "", "paid": c.paid_price // 10 if c.paid_price is not None else None, "official": c.official_price // 10 if c.official_price is not None else None,
          "violation": {True: "بله", False: "خیر"}.get(c.violation_confirmed, ""),
          "created": timezone.localtime(c.created_at).strftime("%Y-%m-%d %H:%M")}
         for c in S(Complaint.objects.select_related("store", "product", "union"), r)[:5000]
     ], [
         ("code", "کد رهگیری"), ("kind", "نوع"), ("status", "وضعیت"), ("store", "فروشگاه"), ("product", "کالا"),
-        ("union", "اتحادیه"), ("paid", "قیمت دریافتی"), ("official", "حداکثر قیمت"), ("violation", "تخلف محرز"),
+        ("union", "اتحادیه"), ("paid", "قیمت دریافتی (تومان)"), ("official", "حداکثر قیمت (تومان)"), ("violation", "تخلف محرز"),
         ("created", "زمان ثبت"),
     ]),
 }

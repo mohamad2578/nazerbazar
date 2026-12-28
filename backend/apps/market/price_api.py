@@ -71,7 +71,7 @@ def review_price(request, pk):
 
 # ─────────────────── بارگذاری گروهی نرخ‌ها (اکسل) ───────────────────
 
-COLUMNS = ["شناسه کالا", "نام کالا", "اتحادیه", "واحد", "نرخ فعلی (ریال)", "نرخ جدید (ریال)", "حداکثر تخفیف (٪)", "توضیح"]
+COLUMNS = ["شناسه کالا", "نام کالا", "اتحادیه", "واحد", "نرخ فعلی (تومان)", "نرخ جدید (تومان)", "حداکثر تخفیف (٪)", "توضیح"]
 
 
 def _scoped_products(user):
@@ -96,7 +96,7 @@ def bulk_template(request):
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="0F766E")
     for p in _scoped_products(request.user):
-        ws.append([p.pk, p.name, p.union.name, p.get_unit_display(), p.current_price, "", p.max_discount_percent, ""])
+        ws.append([p.pk, p.name, p.union.name, p.get_unit_display(), p.current_price // 10, "", p.max_discount_percent, ""])
     for i, _ in enumerate(COLUMNS, start=1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = 20
     ws.freeze_panes = "A2"
@@ -152,6 +152,8 @@ def bulk_upload(request):
     for i, row in enumerate(_read_rows(f), start=2):
         pid = _parse_int(row[0] if row else None)
         new_price = _parse_int(row[5] if len(row) > 5 else None)
+        if new_price is not None:
+            new_price *= 10        # فایل به تومان است؛ در سامانه ریال ذخیره می‌شود
         if pid is None or new_price is None:
             skipped += 1
             continue

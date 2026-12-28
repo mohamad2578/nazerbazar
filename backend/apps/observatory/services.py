@@ -35,7 +35,7 @@ def raise_official_price_alert(product: Product, old: int, new: int, change: flo
         kind=Alert.Kind.OFFICIAL_JUMP,
         level=_level(change),
         title=f"تغییر {change:+.1f}٪ حداکثر قیمت «{product.name}»",
-        message=f"از {old:,} به {new:,} ریال توسط {product.union.name}",
+        message=f"از {old // 10:,} به {new // 10:,} تومان توسط {product.union.name}",
         product=product,
         county=county,
         change_percent=change,

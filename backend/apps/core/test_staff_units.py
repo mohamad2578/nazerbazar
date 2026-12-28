@@ -1117,6 +1117,35 @@ class StaffUnitTests(Base):
         bag.refresh_from_db()
         self.assertEqual(bag.stock_factor, 5)
 
+    def test_fix_bag_history_corrects_old_orders_once(self):
+        """سفارشی که با ضریب ۱ ثبت شده (۱ کیلو کم شده) پس از اصلاح، ۱۰ کیلو کم می‌شود؛ دوباره اجرا چیزی عوض نمی‌کند و لغو درست برمی‌گرداند."""
+        from io import StringIO
+
+        from django.core.management import call_command
+        from apps.shop import order_services
+        from apps.shop.models import ShopProduct
+        from apps.shop.orders import Order
+
+        bag = ShopProduct.objects.create(store=self.fs, name="برنج ۱۰ کیلویی", unit="kg", price=3_200_000, stock=100, cost_price=290_000, status="approved")
+        r = self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", {
+            "items": [{"product": bag.pk, "quantity": 2}], "delivery": "delivery", "address": "x", "lat": "34.8", "lng": "48.5", "payment_method": "online"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 98)                                   # رفتار قدیمی: ضریب ۱
+        ShopProduct.objects.filter(pk=bag.pk).update(base_qty=10)         # ضریب بعداً گذاشته شد
+        call_command("fix_bag_history", "--store", str(self.fs.pk), stdout=StringIO())
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 98)                                   # بدون --apply تغییری نیست
+        call_command("fix_bag_history", "--store", str(self.fs.pk), "--apply", stdout=StringIO())
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 80)                                   # ۲ کیسه × ۱۰
+        call_command("fix_bag_history", "--store", str(self.fs.pk), "--apply", stdout=StringIO())
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 80)                                   # اجرای دوباره بی‌اثر
+        order_services.release_unpaid_order(Order.objects.get(pk=r.data["id"]), "آزمون")
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 100)
+
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000
         self.rice.save()

@@ -81,7 +81,13 @@ def refund_create(request):
     user = User.objects.filter(mobile=mobile).first() if mobile else None
     if not user:
         raise ValidationError({"mobile": "کاربری با این شماره پیدا نشد."})
-    amount = _amount_rial(request.data.get("amount"))
+    if request.data.get("full") in (True, "true", "1", 1):
+        # برداشت کل موجودی (صفر کردن کیف پول): حداقل مبلغ برای آن اعمال نمی‌شود
+        amount = wallet.get_wallet(user, lock=True).balance
+        if amount <= 0:
+            raise ValidationError({"amount": "کیف پول این مشتری موجودی ندارد."})
+    else:
+        amount = _amount_rial(request.data.get("amount"))
     dest = str(request.data.get("destination") or "").replace(" ", "").replace("-", "").strip()
     if not dest.isalnum() or len(dest) < 16:
         raise ValidationError({"destination": "شمارهٔ شبا (IR…) یا ۱۶ رقم کارت را درست وارد کنید."})

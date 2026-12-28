@@ -93,14 +93,15 @@ function NewRefund({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const [mobile, setMobile] = useState("");
   const [found, setFound] = useState<Lookup | null>(null);
   const [amount, setAmount] = useState("");
+  const [full, setFull] = useState(false);
   const [dest, setDest] = useState("");
   const [reason, setReason] = useState("");
   const look = useMutation({
     mutationFn: () => api.get<Lookup>("/wallet-refunds/lookup/", { mobile }),
-    onSuccess: (r) => { setFound(r); setAmount(String(Math.round(r.balance / 10))); },
+    onSuccess: (r) => { setFound(r); setAmount(String(Math.round(r.balance / 10))); setFull(true); },
   });
   const save = useMutation({
-    mutationFn: () => api.post("/wallet-refunds/create/", { mobile: found!.mobile, amount: Math.round(toRial(amount) / 10), destination: dest, reason }),
+    mutationFn: () => api.post("/wallet-refunds/create/", { mobile: found!.mobile, amount: Math.round(toRial(amount) / 10), full, destination: dest, reason }),
     onSuccess: () => { toast("ثبت شد؛ مبلغ از کیف پول مشتری کم شد"); onDone(); },
   });
   const le = fieldErrors(look.error), se = fieldErrors(save.error);
@@ -122,8 +123,11 @@ function NewRefund({ onClose, onDone }: { onClose: () => void; onDone: () => voi
               <span>{found.name || found.mobile}</span>
               <span>موجودی کیف پول: <b className="tabular">{toman(found.balance)}</b></span>
             </Card>
-            <Field label="مبلغ بازگشت" error={se.amount || (over ? "مبلغ از موجودی کیف پول بیشتر است." : undefined)} hint="پیش‌فرض کل موجودی است (حداقل ۱۰٬۰۰۰ تومان)">
-              <PriceInput value={amount} onChange={setAmount} onFocus={(e) => e.target.select()} />
+            <Field label="مبلغ بازگشت" error={se.amount || (over ? "مبلغ از موجودی کیف پول بیشتر است." : undefined)} hint={full ? "کل موجودی برداشت می‌شود و کیف پول صفر می‌شود." : "حداقل ۱۰٬۰۰۰ تومان؛ برای برداشت کمتر از آن «برداشت کل موجودی» را بزنید."}>
+              <div className="flex gap-2">
+                <PriceInput value={amount} onChange={(v) => { setAmount(v); setFull(false); }} onFocus={(e) => e.target.select()} />
+                <Button type="button" variant={full ? "primary" : "secondary"} disabled={!found.balance} onClick={() => { setAmount(String(Math.round(found.balance / 10))); setFull(true); }}>برداشت کل موجودی</Button>
+              </div>
             </Field>
             <Field label="شمارهٔ شبا یا کارت مقصد" error={se.destination} hint="حسابی که باید به نام خود مشتری باشد">
               <Input value={dest} onChange={(e) => setDest(e.target.value)} dir="ltr" className="text-left" placeholder="IR…" />

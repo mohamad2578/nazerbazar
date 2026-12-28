@@ -522,6 +522,19 @@ class StaffUnitTests(Base):
         kinds = list(WalletTx.objects.filter(wallet__user=self.buyer).values_list("kind", flat=True))
         self.assertEqual(sorted(kinds), sorted(["admin", "withdraw", "withdraw", "refund"]))
 
+    def test_wallet_refund_full_balance_zeroes_wallet_even_below_minimum(self):
+        from apps.shop import wallet
+        from apps.shop.commerce import WalletTx
+
+        sales = self.c(self.u["sales"])
+        body = {"mobile": self.buyer.mobile, "destination": "IR062960000000100324200001", "full": True}
+        self.assertEqual(sales.post("/api/wallet-refunds/create/", body, format="json").status_code, 400)       # موجودی ندارد
+        wallet.credit(self.buyer, 30_000, WalletTx.Kind.ADMIN, "کمتر از حداقل")                                  # ۳٬۰۰۰ تومان
+        self.assertEqual(sales.post("/api/wallet-refunds/create/", {**body, "full": False, "amount": 3_000}, format="json").status_code, 400)
+        r = sales.post("/api/wallet-refunds/create/", body, format="json")
+        self.assertEqual((r.status_code, r.data["amount"]), (201, 30_000), r.data)
+        self.assertEqual(wallet.get_wallet(self.buyer).balance, 0)
+
     def test_product_image_becomes_square_white_webp(self):
         from io import BytesIO
 

@@ -141,7 +141,7 @@ def inventory_list(request):
     # کارت‌های بالای صفحه همیشه کل انبار را نشان می‌دهند، نه فقط نتیجه‌ی فیلتر یا جستجو؛ وگرنه هر واحد با فیلتر خودش عدد دیگری می‌بیند
     allr = erp_reports.inventory_rows(store) if (request.query_params.get("q") or request.query_params.get("status")) else rows
     summary = {"items": len(allr), "sale_value": sum(r["sale_value"] for r in allr),
-               "low": sum(1 for r in allr if r["status"] == "low"), "out": sum(1 for r in allr if r["status"] == "out")}
+               "low": sum(1 for r in erp_reports.collapse_groups(allr) if r["status"] == "low"), "out": sum(1 for r in erp_reports.collapse_groups(allr) if r["status"] == "out")}
     if _hide_cost(request):     # قیمت خرید/تمام‌شده فقط برای مدیر، خرید و حسابداری
         for r in rows:
             r["cost_price"] = r["value"] = r["margin"] = None

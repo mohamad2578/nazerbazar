@@ -11,7 +11,7 @@ type Totals = { orders: number; revenue: number; cogs: number; gross_profit: num
 type Dash = {
   today: Totals; month: Totals; pending_orders: number; ready_orders: number; on_road_orders: number; stock_value: number; stock_sale_value: number;
   low_stock: number; out_of_stock: number; payables: number; cash_with_couriers: number;
-  low_items: { id: number; name: string; stock: number; min_stock: number; status: string }[];
+  low_items: { id: number | null; name: string; stock: number; min_stock: number; status: string }[];
   top_products: { name: string; qty: number; revenue: number; profit: number; margin: number }[];
   series: { date: string; revenue: number; profit: number; orders: number }[];
 };
@@ -58,7 +58,7 @@ export default function ErpDashboard() {
           {!d.low_items.length ? <p className="py-4 text-center text-sm text-muted">همه کالاها موجودی کافی دارند.</p> : (
             <div className="divide-y divide-line">
               {d.low_items.map((i) => (
-                <div key={i.id} className="flex items-center justify-between py-2 text-sm">
+                <div key={i.id ?? i.name} className="flex items-center justify-between py-2 text-sm">
                   <span className="truncate">{i.name}</span>
                   <span className="shrink-0">{i.status === "out" ? <Badge tone="danger">ناموجود</Badge> : <Badge tone="warn">{num(i.stock)} از حداقل {num(i.min_stock)}</Badge>}</span>
                 </div>

@@ -36,6 +36,8 @@ export default function Inventory() {
   const canDefine = inUnits(user, ["purchasing"]);
   const [newProduct, setNewProduct] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
+  const canGroup = inUnits(user, ["purchasing", "warehouse", "sales"]);
+  const groupList = useQuery({ queryKey: ["erp-stock-groups"], queryFn: () => api.get<Group[]>("/erp/stock-groups/"), enabled: canGroup });
   const canDeleteRow = !!user && (user.store?.unit === "manager" || ((user.store?.unit === "purchasing" || user.store?.unit === "sales") && !!user.store?.is_head));
   const [deleting, setDeleting] = useState<Row | null>(null);
   const qc = useQueryClient();
@@ -84,6 +86,26 @@ export default function Inventory() {
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جستجوی نام، برند یا کد کالا" className="pr-9" />
         </div>
       </div>
+      {canGroup && (groupList.data?.length ?? 0) > 0 && (
+        <Card className="p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">گروه‌های انبار</h3>
+            <button type="button" className="text-xs font-medium text-brand" onClick={() => setGroupsOpen(true)}>ویرایش و حذف گروه‌ها</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {groupList.data!.map((g) => {
+              const low = g.total <= 0 ? "danger" : g.min_stock && g.total <= g.min_stock ? "warn" : "ok";
+              return (
+                <button key={g.id} type="button" onClick={() => setGroupsOpen(true)} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm hover:bg-surface-2">
+                  <b>{g.name}</b>
+                  <span className="text-xs text-muted tabular">{num(g.total)} از حد {num(g.min_stock)} کیلو · {num(g.items)} کالا</span>
+                  <Badge tone={low === "ok" ? "ok" : low}>{low === "danger" ? "ناموجود" : low === "warn" ? "کمبود" : "کافی"}</Badge>
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      )}
       {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : !rows.length ? (
         <Card><Empty title="کالایی پیدا نشد" icon={<Package className="size-7" />}>{status || q ? "فیلتر یا جستجو را تغییر دهید." : "با «کالای جدید» کالا تعریف کنید و با «ثبت خرید» موجودی بدهید."}</Empty></Card>
       ) : (
@@ -193,6 +215,7 @@ function StockGroupsSheet({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [min, setMin] = useState("");
   const [edit, setEdit] = useState<Record<number, string>>({});
+  const [names, setNames] = useState<Record<number, string>>({});
   const refresh = () => { qc.invalidateQueries({ queryKey: ["erp-stock-groups"] }); qc.invalidateQueries({ queryKey: ["erp-inventory"] }); };
   const add = useMutation({
     mutationFn: () => api.post("/erp/stock-groups/", { name: name.trim(), min_stock: Number(min || 0) }),
@@ -200,7 +223,7 @@ function StockGroupsSheet({ onClose }: { onClose: () => void }) {
     onError: (e: Error) => toast(e.message, "danger"),
   });
   const save = useMutation({
-    mutationFn: (g: Group) => api.patch(`/erp/stock-groups/${g.id}/`, { min_stock: Number(edit[g.id] ?? g.min_stock) }),
+    mutationFn: (g: Group) => api.patch(`/erp/stock-groups/${g.id}/`, { name: (names[g.id] ?? g.name).trim() || g.name, min_stock: Number(edit[g.id] ?? g.min_stock) }),
     onSuccess: () => { toast("ذخیره شد"); refresh(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
@@ -216,10 +239,10 @@ function StockGroupsSheet({ onClose }: { onClose: () => void }) {
         {(groups.data ?? []).map((g) => (
           <div key={g.id} className="rounded-xl border border-line p-3">
             <div className="flex items-baseline justify-between gap-2">
-              <b>{g.name}</b>
-              <span className="text-xs text-muted">{num(g.items)} کالا · مجموع موجودی {num(g.total)}</span>
+              <span className="text-xs text-muted">{num(g.items)} کالا · مجموع موجودی {num(g.total)} کیلو</span>
             </div>
-            <div className="mt-2 flex items-end gap-2">
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <Field label="نام گروه" className="min-w-36 flex-1"><Input value={names[g.id] ?? g.name} onChange={(e) => setNames({ ...names, [g.id]: e.target.value })} /></Field>
               <Field label="حد سفارش گروه" className="max-w-40"><Input type="number" value={edit[g.id] ?? String(g.min_stock)} onChange={(e) => setEdit({ ...edit, [g.id]: e.target.value })} dir="ltr" className="text-left" /></Field>
               <Button size="sm" variant="secondary" loading={save.isPending && save.variables?.id === g.id} onClick={() => save.mutate(g)}>ذخیره</Button>
               <button type="button" aria-label="حذف گروه" className="grid size-9 place-items-center rounded-lg text-danger hover:bg-danger/10" onClick={() => { if (window.confirm(`گروه «${g.name}» حذف شود؟ کالاها حذف نمی‌شوند.`)) del.mutate(g); }}><Trash2 className="size-4" /></button>

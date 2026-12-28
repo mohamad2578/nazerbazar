@@ -1169,6 +1169,14 @@ class StaffUnitTests(Base):
         ShopProduct.objects.filter(pk=b.pk).update(stock=25)                       # مجموع ۴۰ = حد
         got = rows()
         self.assertEqual((got[a.pk]["status"], got[b.pk]["status"]), ("low", "low"))
+        # گزارش کمبود: اعضای گروه یک ردیف می‌شوند و وزن ناموجودِ یک عضو جدا گزارش نمی‌شود
+        ShopProduct.objects.create(store=self.fs, name="گوشت ۳ کیلویی", unit="kg", price=3_000_000, stock=0, status="approved", stock_group_id=gid)
+        rep = self.c(self.u["sales"]).get("/api/erp/report-center/low_stock/").data
+        names = [r["name"] for r in rep["rows"]]
+        self.assertIn("گروه «گوشت»", names)
+        self.assertFalse([n for n in names if n.startswith("گوشت ")])
+        self.assertEqual(self.c(self.u["sales"]).get("/api/erp/inventory/").data["summary"]["low"], 1 + sum(1 for x in self.c(self.u["sales"]).get("/api/erp/inventory/").data["results"] if not x.get("stock_group") and x["status"] == "low"))
+        ShopProduct.objects.filter(name="گوشت ۳ کیلویی").delete()
         grp = purch.get("/api/erp/stock-groups/").data
         self.assertEqual((grp[0]["total"], grp[0]["items"]), (40, 2))
         # هشدار فقط هنگام عبور مجموع گروه از حد سفارش (یک‌بار)

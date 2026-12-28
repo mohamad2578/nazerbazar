@@ -121,6 +121,31 @@ def group_totals(store) -> dict[int, dict]:
     return out
 
 
+def collapse_groups(rows: list[dict]) -> list[dict]:
+    """گزارش کمبود به ازای گروه: اعضای هر گروه انبار یک ردیف می‌شوند (مجموع موجودی در برابر حد سفارش گروه)؛ کالای بی‌گروه مثل قبل.
+    وضعیت گروه: ناموجود فقط وقتی مجموع صفر است، کمبود وقتی مجموع به حد سفارش گروه رسیده؛ وزن ناموجودِ یک عضو جدا گزارش نمی‌شود."""
+    out, seen = [], {}
+    for r in rows:
+        gid = r.get("stock_group")
+        if not gid or r.get("stock") is None:
+            out.append(r)
+            continue
+        if gid not in seen:
+            seen[gid] = {**r, "id": None, "name": f"گروه «{r['group_name']}»", "brand": "", "sku": "", "shelf": "", "image": None, "stock": 0,
+                         "price": None, "old_price": None, "consumer_price": None, "cost_price": 0, "value": 0, "sale_value": 0, "sold_30d": 0,
+                         "margin": None, "pack_count": 0, "stock_factor": 1, "sale_units": None, "is_group": True}
+            out.append(seen[gid])
+        g = seen[gid]
+        g["stock"] += max(0, r["stock"] or 0)
+        g["value"] += r["value"] or 0
+        g["sale_value"] += r["sale_value"] or 0
+        g["sold_30d"] += r["sold_30d"] or 0
+    for g in seen.values():
+        g["group_total"] = g["stock"]
+        g["status"] = "out" if g["stock"] <= 0 else ("low" if g["min_stock"] and g["stock"] <= g["min_stock"] else "ok")
+    return out
+
+
 def inventory_status(p: ShopProduct, groups: dict | None = None) -> str:
     if p.stock is None:
         return "unlimited"
@@ -211,7 +236,7 @@ def dashboard(store) -> dict:
     on_road = Order.objects.filter(store=store, status=Order.Status.OUT_FOR_DELIVERY).count()
     balances = supplier_balances(store)
     cash_with_couriers = sum(courier_ledger(c)["cash_on_hand"] for c in Courier.objects.filter(store=store))
-    low = [r for r in inv if r["status"] in ("low", "out")]
+    low = [r for r in collapse_groups(inv) if r["status"] in ("low", "out")]
     return {
         "today": day, "month": month,
         "pending_orders": pending, "ready_orders": ready, "on_road_orders": on_road,

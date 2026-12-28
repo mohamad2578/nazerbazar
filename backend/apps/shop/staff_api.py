@@ -164,7 +164,7 @@ def workbench(request):
     out: dict = {"unit": unit, "unit_display": "مدیر فروشگاه" if unit == staff.MANAGER else UNIT_NAMES[unit],
                  "is_head": staff.is_head(request.user), "store_name": store.name}
     show = (lambda *u: unit == staff.MANAGER or unit in u)
-    inv = erp_reports.inventory_rows(store) if show("purchasing", "warehouse", "sales", "accounting") else []
+    inv = erp_reports.collapse_groups(erp_reports.inventory_rows(store)) if show("purchasing", "warehouse", "sales", "accounting") else []
     if show("sales"):
         agg = orders.aggregate(
             new=Count("pk", filter=Q(status=O.NEW)), open=Count("pk", filter=Q(status__in=Order.OPEN_STATUSES)),

@@ -220,7 +220,7 @@ def stock_status(store, **_):
 
 
 def low_stock(store, **_):
-    rows = [{**r, "status": _ST[r["status"]]} for r in erp_reports.inventory_rows(store) if r["status"] in ("low", "out")]
+    rows = [{**r, "status": _ST[r["status"]]} for r in erp_reports.collapse_groups(erp_reports.inventory_rows(store)) if r["status"] in ("low", "out")]
     return _stock_cols(), rows
 
 

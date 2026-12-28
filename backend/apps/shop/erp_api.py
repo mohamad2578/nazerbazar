@@ -150,7 +150,7 @@ def inventory_list(request):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([IsAuthenticated, staff.perm_class("catalog.details", "catalog.pricing")])
+@permission_classes([IsAuthenticated, staff.perm_class("catalog.details", "catalog.pricing", "stock.group")])
 def inventory_update(request, pk):
     """ویرایش مشخصات کالا. کد/قفسه/حد سفارش: خرید و انبار؛ قیمت فروش و مصرف‌کننده: فقط فروش؛ قیمت تمام‌شده: خرید و حسابداری."""
     store = featured_store(request)
@@ -164,7 +164,7 @@ def inventory_update(request, pk):
 def _update_product(request, store, p):
     d = request.data
     me = request.user
-    if "stock_group" in d and not staff.can(me, "catalog.details", store):
+    if "stock_group" in d and not staff.can(me, "stock.group", store):
         raise PermissionDenied("ویرایش گروه انبار در حوزهٔ واحد شما نیست.")
     if "stock_group" in d:
         gid = d["stock_group"]
@@ -489,13 +489,13 @@ class StockGroupSerializer(serializers.ModelSerializer):
 
 
 class StockGroupViewSet(viewsets.ModelViewSet):
-    """گروه‌های انبار (حد سفارش برای مجموع چند کالا، مثل «گوشت»). خواندن: دیدن کاتالوگ؛ نوشتن: ویرایش مشخصات کالا."""
+    """گروه‌های انبار (حد سفارش برای مجموع چند کالا، مثل «گوشت»). خواندن: دیدن کاتالوگ؛ نوشتن: خرید، انبار و فروش."""
     serializer_class = StockGroupSerializer
     pagination_class = None
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        perm = "catalog.read" if self.request.method in ("GET", "HEAD", "OPTIONS") else "catalog.details"
+        perm = "catalog.read" if self.request.method in ("GET", "HEAD", "OPTIONS") else "stock.group"
         return [IsAuthenticated(), staff.perm_class(perm)()]
 
     def get_queryset(self):

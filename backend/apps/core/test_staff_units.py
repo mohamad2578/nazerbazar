@@ -1155,8 +1155,8 @@ class StaffUnitTests(Base):
         sales, purch = self.c(self.u["sales"]), self.c(self.u["purchasing"])
         rows = lambda: {x["id"]: x for x in self.c(self.u["sales"]).get("/api/erp/inventory/").data["results"]}
         self.assertEqual(rows()[a.pk]["status"], "ok")                             # بدون گروه: حد خودش (۳۰ > ۲۵)
-        self.assertEqual(sales.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 40}, format="json").status_code, 403)
-        r = purch.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 40}, format="json")
+        self.assertEqual(self.c(self.u["accounting"]).post("/api/erp/stock-groups/", {"name": "x", "min_stock": 1}, format="json").status_code, 403)
+        r = sales.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 40}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         gid = r.data["id"]
         self.assertEqual(purch.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 5}, format="json").status_code, 400)   # نام تکراری

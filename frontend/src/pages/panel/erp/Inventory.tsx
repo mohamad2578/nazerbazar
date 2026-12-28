@@ -58,7 +58,7 @@ export default function Inventory() {
         subtitle="موجودی هر کالا، قیمت تمام‌شده، حد سفارش مجدد و تاریخچه کامل ورود و خروج."
         actions={<div className="flex flex-wrap gap-2">
           {canDefine && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setNewProduct(true)}>کالای جدید</Button>}
-          {inUnits(user, ["purchasing", "warehouse"]) && <Button size="sm" variant="secondary" icon={<SlidersHorizontal className="size-4" />} onClick={() => setGroupsOpen(true)}>گروه‌های انبار</Button>}
+          {inUnits(user, ["purchasing", "warehouse", "sales"]) && <Button size="sm" variant="secondary" icon={<SlidersHorizontal className="size-4" />} onClick={() => setGroupsOpen(true)}>گروه‌های انبار</Button>}
           <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => doPrint("list")}>چاپ گزارش</Button>
           <Button size="sm" variant="secondary" icon={<ClipboardList className="size-4" />} onClick={() => doPrint("count")}>برگه انبارگردانی</Button>
           <ExportButton items={[
@@ -250,7 +250,8 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
   const [kind, setKind] = useState("adjust");
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
-  const groups = useQuery({ queryKey: ["erp-stock-groups"], queryFn: () => api.get<Group[]>("/erp/stock-groups/"), enabled: canDetails });
+  const canGroup = inUnits(user, ["purchasing", "warehouse", "sales"]);
+  const groups = useQuery({ queryKey: ["erp-stock-groups"], queryFn: () => api.get<Group[]>("/erp/stock-groups/"), enabled: canGroup });
   const [group, setGroup] = useState(row.stock_group ? String(row.stock_group) : "");
   const [f, setF] = useState({ sku: row.sku, shelf: row.shelf, min_stock: String(row.min_stock), cost_price: String(toToman(row.cost_price ?? 0) ?? 0) });
   const [below, setBelow] = useState(false);
@@ -269,6 +270,11 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
   const save = useMutation({
     mutationFn: () => api.patch(`/erp/inventory/${row.id}/`, { sku: f.sku, shelf: f.shelf, stock_group: group ? Number(group) : null, ...(group ? {} : { min_stock: Number(f.min_stock || 0) }), ...(seeCost ? { cost_price: toIntRial(f.cost_price) } : {}) }),
     onSuccess: () => { toast("ذخیره شد"); refresh(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+  const saveGroup = useMutation({
+    mutationFn: () => api.patch(`/erp/inventory/${row.id}/`, { stock_group: group ? Number(group) : null }),
+    onSuccess: () => { toast("گروه انبار ذخیره شد"); refresh(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
   const savePrice = useMutation({
@@ -342,6 +348,11 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
       <Button className="mt-3" loading={adj.isPending} disabled={value === "" || (needNote && !note.trim())} onClick={() => adj.mutate()}>ثبت تعدیل</Button>
       </>}
 
+      {canGroup && !canDetails && <>
+        <h3 className="mb-2 mt-6 text-sm font-semibold">گروه انبار</h3>
+        <Field label="گروه انبار" hint="برای چند کالای هم‌جنس (مثلا همهٔ وزن‌های گوشت): حد سفارش برای مجموع گروه است"><Select value={group} onChange={(e) => setGroup(e.target.value)}><option value="">— بدون گروه —</option>{(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name} (حد سفارش {num(g.min_stock)})</option>)}</Select></Field>
+        <Button className="mt-3" variant="secondary" loading={saveGroup.isPending} onClick={() => saveGroup.mutate()}>ذخیره گروه</Button>
+      </>}
       {canDetails && <>
       <h3 className="mb-2 mt-6 text-sm font-semibold">مشخصات انبارداری</h3>
       <div className="grid gap-3 sm:grid-cols-2">

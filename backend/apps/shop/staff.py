@@ -21,6 +21,7 @@ PERMS: dict[str, set[str]] = {
     "catalog.read": {U.PURCHASING, U.WAREHOUSE, U.SALES, U.ACCOUNTING},
     "catalog.create": {U.PURCHASING, U.SALES},            # تعریف کالای جدید (خرید بدون قیمت فروش؛ فروش با قیمت)
     "catalog.pricing": {U.SALES},                         # قیمت فروش و قیمت مصرف‌کننده
+    "stock.group": {U.PURCHASING, U.WAREHOUSE, U.SALES},   # گروه انبار (یک حد سفارش برای مجموع چند کالا) و اتصال کالا به گروه
     "catalog.details": {U.PURCHASING, U.WAREHOUSE},       # نام، برند، بارکد، قفسه، حد سفارش
     "cost.view": {U.PURCHASING, U.ACCOUNTING},            # دیدن قیمت خرید/تمام‌شده، ارزش موجودی، سود
     "inventory.adjust": {U.WAREHOUSE},                    # ثبت ضایعات/تعدیل (تعدیل فقط سرپرست)

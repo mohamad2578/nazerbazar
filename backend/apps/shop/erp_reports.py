@@ -135,17 +135,22 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
         if status and st != status:
             continue
         stock = p.stock or 0
+        fac = p.stock_factor if not p.base_product_id else 1
+        # قیمت هر «واحد انبار» (برای ارزش موجودی و سود): کالای کیلویی که با کیسه فروخته می‌شود قیمت کیسه ÷ کیلوی هر کیسه است
+        sp = p.price if fac == 1 else p.price / fac
+        shown, shown_old = p.price, p.old_price            # قیمت‌های نمایشی: برای هر عدد قابل فروش
         # کالای اصلی با بستهٔ فروش: قیمت هر واحد انبار از ارزان‌ترین بستهٔ فعال می‌آید (قیمت بسته ÷ واحد هر بسته)
-        sp, op = p.price, p.old_price
         packs = [k for k in p.pack_products.all() if k.is_active and k.archived_at is None and k.price]
         if packs:
             best = min(packs, key=lambda k: k.price / max(1, k.base_qty))
-            sp = round(best.price / max(1, best.base_qty))
-            op = round(best.old_price / max(1, best.base_qty)) if best.old_price else None
+            sp = shown = round(best.price / max(1, best.base_qty))
+            shown_old = round(best.old_price / max(1, best.base_qty)) if best.old_price else None
         rows.append({
             "id": p.pk, "name": p.name, "brand": p.brand, "sku": p.sku, "shelf": p.shelf, "image": p.image.url if p.image else None,
             "unit_display": p.get_unit_display(), "stock": p.stock, "min_stock": p.min_stock, "cost_price": p.cost_price,
-            "price": sp, "old_price": op, "consumer_price": max(op or 0, sp or 0) or None, "is_active": p.is_active or bool(packs), "value": stock * p.cost_price, "sale_value": stock * sp, "status": st,
+            "price": shown, "old_price": shown_old, "consumer_price": max(shown_old or 0, shown or 0) or None,
+            "stock_factor": fac, "sale_units": (stock // fac) if p.stock is not None else None,
+            "is_active": p.is_active or bool(packs), "value": stock * p.cost_price, "sale_value": round(stock * sp), "status": st,
             "pack_count": len(packs),
             "sold_30d": abs(sold.get(p.pk, 0)),
             "margin": round((sp - p.cost_price) / sp * 100, 1) if sp and p.cost_price else None,

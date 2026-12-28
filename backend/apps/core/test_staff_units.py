@@ -1085,6 +1085,38 @@ class StaffUnitTests(Base):
         self.assertTrue(Notification.objects.filter(user=self.buyer, title="درخواست شما رد شد").exists())
         self.assertEqual(self._tire_form(tire).status_code, 201)                              # بعد از رد می‌تواند دوباره ثبت کند
 
+    def test_bag_sold_from_kg_stock_deducts_the_bag_weight(self):
+        """برنج ۱۰ کیلویی: موجودی و قیمت خرید به کیلو، فروش به کیسه؛ هر کیسه ۱۰ کیلو کم می‌کند و ارزش‌ها درست حساب می‌شود."""
+        from apps.shop import order_services
+        from apps.shop.models import ShopProduct
+        from apps.shop.orders import Order, OrderItem
+
+        bag = ShopProduct.objects.create(store=self.fs, name="برنج ۱۰ کیلویی", unit="kg", price=3_200_000, old_price=3_670_000, stock=100,
+                                         cost_price=290_000, status="approved", base_qty=10)
+        self.assertEqual((bag.stock_factor, bag.available_units), (10, 10))
+        order = lambda qty: self.client_for(self.buyer).post(f"/api/public/stores/{self.fs.pk}/order/", {
+            "items": [{"product": bag.pk, "quantity": qty}], "delivery": "delivery", "address": "x", "lat": "34.8", "lng": "48.5",
+            "payment_method": "online"}, format="json")
+        r = order(1)
+        self.assertEqual(r.status_code, 201, r.data)
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 90)                                              # ده کیلو، نه یک کیلو
+        item = OrderItem.objects.get(order_id=r.data["id"])
+        self.assertEqual(item.cost_price, 2_900_000)                                 # بهای تمام‌شدهٔ کیسه = کیلو × ۱۰
+        self.assertEqual(order(10).status_code, 400)                                 # فقط ۹ کیسه مانده
+        # ارزش به قیمت فروش: ۹۰ کیلو = ۹ کیسه × ۳٬۲۰۰٬۰۰۰ (نه ۹۰ × ۳٬۲۰۰٬۰۰۰)
+        row = next(x for x in self.c(self.u["sales"]).get("/api/erp/inventory/").data["results"] if x["id"] == bag.pk)
+        self.assertEqual((row["sale_value"], row["sale_units"], row["stock_factor"], row["price"]), (28_800_000, 9, 10, 3_200_000))
+        # لغو سفارش پرداخت‌نشده: ده کیلو برمی‌گردد
+        order_services.release_unpaid_order(Order.objects.get(pk=r.data["id"]), "آزمون")
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock, 100)
+        # ضریب را فقط فروش/مدیر می‌گذارد و با جدا شدن از کالای اصلی به ۱ برمی‌گردد
+        r2 = self.c(self.u["sales"]).patch(f"/api/shop-products/{bag.pk}/", {"base_qty": 5}, format="json")
+        self.assertEqual(r2.status_code, 200, r2.data)
+        bag.refresh_from_db()
+        self.assertEqual(bag.stock_factor, 5)
+
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000
         self.rice.save()

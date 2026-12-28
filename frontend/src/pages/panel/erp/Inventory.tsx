@@ -14,7 +14,7 @@ import { dateTime, num, toman, toToman } from "../../../lib/format";
 
 type Row = {
   id: number; name: string; brand: string; sku: string; shelf: string; image: string | null; unit_display: string; stock: number | null;
-  min_stock: number; cost_price: number | null; price: number; old_price: number | null; is_active: boolean; value: number | null; sale_value: number; status: string; sold_30d: number; margin: number | null;
+  min_stock: number; cost_price: number | null; price: number; old_price: number | null; is_active: boolean; value: number | null; sale_value: number; status: string; sold_30d: number; margin: number | null; stock_factor?: number; sale_units?: number | null;
 };
 type Move = { id: number; kind: string; kind_display: string; qty: number; unit_cost: number; balance_after: number; ref: string; note: string; by_name: string; created_at: string; product_name: string };
 
@@ -170,6 +170,7 @@ function StockCell({ r, align = "start" }: { r: Row; align?: "start" | "end" }) 
         <b className={`text-lg tabular leading-6 ${color}`}>{r.stock == null ? "∞" : num(r.stock)}</b>
         <span className="text-xs text-muted">{r.unit_display}</span>
       </div>
+      {(r.stock_factor ?? 1) > 1 && r.sale_units != null && <div className="text-xs text-muted">{num(r.sale_units)} عدد قابل فروش (هر عدد {num(r.stock_factor!)})</div>}
       <div className="mt-0.5"><Badge tone={st.tone}>{st.label}</Badge></div>
     </div>
   );

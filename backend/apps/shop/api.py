@@ -161,6 +161,11 @@ class ShopProductSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         base = attrs["base_product"] if "base_product" in attrs else getattr(self.instance, "base_product", None)
+        # جدا کردن کالا از کالای اصلی: ضریب قبلی نباید روی موجودی خودش بنشیند
+        if "base_product" in attrs and attrs["base_product"] is None and self.instance and self.instance.base_product_id and "base_qty" not in attrs:
+            attrs["base_qty"] = 1
+        if (attrs.get("base_qty") or 1) > 1 and self.instance and self.instance.pack_products.exists():
+            raise serializers.ValidationError({"base_qty": "این کالا کالای اصلی بستهٔ فروش است و ضریب واحد ندارد."})
         if base and self.instance and self.instance.pack_products.exists():
             raise serializers.ValidationError({"base_product": "این کالا خودش کالای اصلی چند بستهٔ فروش است و نمی‌تواند بستهٔ فروش شود."})
         if base and self.instance and (self.instance.stock or 0) > 0 and not self.instance.base_product_id:

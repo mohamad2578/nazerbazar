@@ -150,7 +150,7 @@ def place_order(customer: User, store: Store, rows: list[dict], data: dict, bund
         return owner_map[p.base_product_id] if p.base_product_id else p
 
     def factor_of(p):
-        return max(1, p.base_qty) if p.base_product_id else 1
+        return p.stock_factor
 
     # ── موجودی و سقف خرید هر کاربر ──
     bought = dict(

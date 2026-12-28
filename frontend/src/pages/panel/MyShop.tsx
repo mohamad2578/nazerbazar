@@ -329,6 +329,9 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
   const validRows = rows.filter(rowOk);
   const badRows = rows.filter((r) => kgNum(r.weight) > 0 && !rowOk(r)).length;
   const baseQtyN = Math.floor(Number(toEn(baseQty)) || 0);
+  // کالای مستقلی که موجودی و قیمت خریدش به کیلو است ولی به کیسه/بسته فروخته می‌شود: هر عدد فروخته‌شده چند واحد انبار کم کند
+  const [ownQty, setOwnQty] = useState(String(product && !product.base_product && (product.base_qty ?? 1) > 1 ? product.base_qty : 1));
+  const ownQtyN = Math.max(1, Math.floor(Number(toEn(ownQty)) || 1));
   const m = useMutation({
     mutationFn: async () => {
       if (multi && weighted && !product && !isPur) {
@@ -405,7 +408,10 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
       }
       if (featured && !isPur) {
         if (baseId) { fd.set("base_product", baseId); fd.set("base_qty", String(Math.max(1, baseQtyN))); fd.delete("stock"); }
-        else if (product?.base_product) fd.set("base_product", "");
+        else {
+          if (product?.base_product) fd.set("base_product", "");
+          if (!isPur) fd.set("base_qty", String(ownQtyN));
+        }
       }
       if (image !== undefined) fd.set("image", image ?? "");
       // کالای عضو گروه وزن: با عوض شدن وزن، برچسب و پسوند نام هم هم‌تراز شود (اعشار حفظ می‌شود)
@@ -453,6 +459,17 @@ export function ProductForm({ product, addTo, featured, canCats = false, onClose
               {baseId && (multi && weighted && !product
                 ? <p className="mt-2 text-xs leading-6 text-brand">وزن هر ردیف (باید عدد صحیح باشد) همان تعداد واحد انبار است: ردیف ۱۰ کیلویی با هر فروش ۱۰ واحد از انبار کم می‌کند. موجودی و قیمت خرید خودکار از کالای اصلی می‌آید.</p>
                 : <Field label="واحد انبار در هر عدد" hint="مثلا ۱۰ یعنی هر کیسه ۱۰ کیلو از انبار کم می‌کند" error={err.base_qty} className="mt-2 max-w-48"><Input type="number" min={1} value={baseQty} onChange={(e) => setBaseQty(e.target.value)} dir="ltr" className="text-left" /></Field>)}
+            </div>
+          )}
+          {featured && !isPur && !baseId && !(multi && weighted && !product) && (
+            <div className="rounded-xl border border-line p-3 sm:col-span-2">
+              <Field label="هر عدد فروخته‌شده چند واحد از موجودی انبار کم کند؟" hint="اگر موجودی و قیمت خرید این کالا به کیلو است ولی کیسهٔ ۱۰ کیلویی می‌فروشید، ۱۰ بنویسید تا با هر خرید ۱۰ کیلو کم شود. اگر موجودی به تعداد است، ۱ بگذارید." error={err.base_qty} className="max-w-64">
+                <Input type="number" min={1} value={ownQty} onChange={(e) => setOwnQty(e.target.value)} dir="ltr" className="text-left" />
+              </Field>
+              {ownQtyN === 1 && Number(wNum) >= 2 && Number.isInteger(Number(wNum)) && (
+                <p className="mt-2 text-xs leading-6 text-warn">وزن این کالا {num(Number(wNum))} کیلو است ولی هر فروش فقط ۱ واحد از انبار کم می‌کند. اگر موجودی به کیلو است، <button type="button" className="font-semibold underline" onClick={() => setOwnQty(String(Number(wNum)))}>ضریب را {num(Number(wNum))} کن</button>.</p>
+              )}
+              {ownQtyN > 1 && <p className="mt-2 text-xs leading-6 text-brand">با هر فروش {num(ownQtyN)} واحد از موجودی کم می‌شود؛ مشتری حداکثر {num(Math.floor((Number(f.stock) || 0) / ownQtyN))} عدد می‌تواند بخرد.</p>}
             </div>
           )}
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-4" checked={weighted} onChange={(e) => { setWeighted(e.target.checked); if (e.target.checked && f.unit === "piece") setF({ ...f, unit: "kg" }); }} /> کالای وزنی است (برنج، شکر، حبوبات…): قیمت از روی قیمت هر کیلو حساب شود</label>

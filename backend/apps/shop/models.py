@@ -144,7 +144,9 @@ class ShopProduct(TimeStamped):
 
     @property
     def stock_factor(self) -> int:
-        return max(1, self.base_qty) if self.base_product_id else 1
+        """هر عدد فروخته‌شده چند «واحد انبار» کم می‌کند. بستهٔ فروش: واحدهای کالای اصلی؛ کالای مستقل کیلویی (مثلا برنج ۱۰ کیلویی که
+        موجودی و قیمت خریدش به کیلو است ولی قیمت فروشش برای کیسه): همان base_qty خودش (۱ = موجودی به تعداد فروش)."""
+        return max(1, self.base_qty)
 
     @property
     def available_units(self):

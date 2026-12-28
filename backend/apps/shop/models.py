@@ -101,6 +101,8 @@ class ShopProduct(TimeStamped):
                                      verbose_name="کالای اصلی انبار")
     base_qty = models.PositiveIntegerField("واحد انبار در هر عدد", default=1)
     sku = models.CharField("کد کالا / بارکد", max_length=40, blank=True)
+    stock_group = models.ForeignKey("shop.StockGroup", null=True, blank=True, on_delete=models.SET_NULL, related_name="products",
+                                    verbose_name="گروه انبار")      # حد سفارش به‌جای کالا برای مجموع گروه سنجیده می‌شود
     min_stock = models.PositiveIntegerField("حد سفارش مجدد", default=0, help_text="با رسیدن موجودی به این عدد هشدار کمبود داده می‌شود")
     shelf = models.CharField("محل قفسه", max_length=40, blank=True)
     # کالای نیازمند «درخواست خرید» (مثل لاستیک): مشتری اول فرم و مدارک را ثبت می‌کند، واحد فروش تایید می‌کند و بعد می‌تواند بخرد
@@ -180,7 +182,7 @@ class ShopProduct(TimeStamped):
 
 from .commerce import Courier, Payment, PurchaseRequest, ShopBundle, ShopBundleItem, UserAddress, Wallet, WalletRefund, WalletTx  # noqa: E402,F401
 from .erp import (  # noqa: E402,F401
-    Coupon, CourierSettlement, CustomerNote, DeliveryClosure, DeliveryWindow, Expense, StockLot, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
+    Coupon, CourierSettlement, CustomerNote, DeliveryClosure, DeliveryWindow, Expense, StockGroup, StockLot, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier,
     StoreStaff, SupplierPayment,
 )
 from .orders import Order, OrderEvent, OrderItem  # noqa: E402,F401  (ثبت مدل‌ها در اپ)

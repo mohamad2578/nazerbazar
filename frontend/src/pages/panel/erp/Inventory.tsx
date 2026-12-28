@@ -15,7 +15,9 @@ import { dateTime, num, toman, toToman } from "../../../lib/format";
 type Row = {
   id: number; name: string; brand: string; sku: string; shelf: string; image: string | null; unit_display: string; stock: number | null;
   min_stock: number; cost_price: number | null; price: number; old_price: number | null; is_active: boolean; value: number | null; sale_value: number; status: string; sold_30d: number; margin: number | null; stock_factor?: number; sale_units?: number | null;
+  stock_group?: number | null; group_name?: string; group_total?: number | null;
 };
+type Group = { id: number; name: string; min_stock: number; total: number; items: number };
 type Move = { id: number; kind: string; kind_display: string; qty: number; unit_cost: number; balance_after: number; ref: string; note: string; by_name: string; created_at: string; product_name: string };
 
 const STATUS: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "neutral" }> = {
@@ -33,6 +35,7 @@ export default function Inventory() {
   const [sel, setSel] = useState<Row | null>(null);
   const canDefine = inUnits(user, ["purchasing"]);
   const [newProduct, setNewProduct] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const canDeleteRow = !!user && (user.store?.unit === "manager" || ((user.store?.unit === "purchasing" || user.store?.unit === "sales") && !!user.store?.is_head));
   const [deleting, setDeleting] = useState<Row | null>(null);
   const qc = useQueryClient();
@@ -55,6 +58,7 @@ export default function Inventory() {
         subtitle="موجودی هر کالا، قیمت تمام‌شده، حد سفارش مجدد و تاریخچه کامل ورود و خروج."
         actions={<div className="flex flex-wrap gap-2">
           {canDefine && <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setNewProduct(true)}>کالای جدید</Button>}
+          {inUnits(user, ["purchasing", "warehouse"]) && <Button size="sm" variant="secondary" icon={<SlidersHorizontal className="size-4" />} onClick={() => setGroupsOpen(true)}>گروه‌های انبار</Button>}
           <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} onClick={() => doPrint("list")}>چاپ گزارش</Button>
           <Button size="sm" variant="secondary" icon={<ClipboardList className="size-4" />} onClick={() => doPrint("count")}>برگه انبارگردانی</Button>
           <ExportButton items={[
@@ -155,6 +159,7 @@ export default function Inventory() {
         </>
       )}
       {sel && <ProductSheet row={sel} onClose={() => setSel(null)} />}
+      {groupsOpen && <StockGroupsSheet onClose={() => setGroupsOpen(false)} />}
       {deleting && <DeleteProductSheet id={deleting.id} name={deleting.name} onClose={() => setDeleting(null)} />}
     </div>
   );
@@ -170,6 +175,7 @@ function StockCell({ r, align = "start" }: { r: Row; align?: "start" | "end" }) 
         <b className={`text-lg tabular leading-6 ${color}`}>{r.stock == null ? "∞" : num(r.stock)}</b>
         <span className="text-xs text-muted">{r.unit_display}</span>
       </div>
+      {r.group_name && <div className="text-xs text-muted">گروه «{r.group_name}»: مجموع {num(r.group_total ?? 0)}</div>}
       {(r.stock_factor ?? 1) > 1 && r.sale_units != null && <div className="text-xs text-muted">{num(r.sale_units)} عدد قابل فروش (هر عدد {num(r.stock_factor!)})</div>}
       <div className="mt-0.5"><Badge tone={st.tone}>{st.label}</Badge></div>
     </div>
@@ -178,6 +184,58 @@ function StockCell({ r, align = "start" }: { r: Row; align?: "start" | "end" }) 
 
 function Cell({ label, value, tone = "text-ink" }: { label: string; value: string; tone?: string }) {
   return <div className="min-w-0"><div className="text-[11px] text-muted">{label}</div><div className={`truncate font-semibold tabular ${tone}`}>{value}</div></div>;
+}
+
+function StockGroupsSheet({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const groups = useQuery({ queryKey: ["erp-stock-groups"], queryFn: () => api.get<Group[]>("/erp/stock-groups/") });
+  const [name, setName] = useState("");
+  const [min, setMin] = useState("");
+  const [edit, setEdit] = useState<Record<number, string>>({});
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["erp-stock-groups"] }); qc.invalidateQueries({ queryKey: ["erp-inventory"] }); };
+  const add = useMutation({
+    mutationFn: () => api.post("/erp/stock-groups/", { name: name.trim(), min_stock: Number(min || 0) }),
+    onSuccess: () => { toast("گروه ساخته شد"); setName(""); setMin(""); refresh(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+  const save = useMutation({
+    mutationFn: (g: Group) => api.patch(`/erp/stock-groups/${g.id}/`, { min_stock: Number(edit[g.id] ?? g.min_stock) }),
+    onSuccess: () => { toast("ذخیره شد"); refresh(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+  const del = useMutation({
+    mutationFn: (g: Group) => api.del(`/erp/stock-groups/${g.id}/`),
+    onSuccess: () => { toast("گروه حذف شد؛ کالاها به حد سفارش خودشان برگشتند"); refresh(); },
+    onError: (e: Error) => toast(e.message, "danger"),
+  });
+  return (
+    <Sheet open onClose={onClose} title="گروه‌های انبار">
+      <p className="mb-3 text-sm leading-7 text-muted">برای چند کالای هم‌جنس (مثلا گوشت ۱ و ۲ و ۳ کیلویی) یک حد سفارش برای مجموع موجودی بگذارید. موجودی هر کالا به کیلوست. کالا را از «مشخصات انبارداری» به گروه وصل کنید.</p>
+      <div className="space-y-2">
+        {(groups.data ?? []).map((g) => (
+          <div key={g.id} className="rounded-xl border border-line p-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <b>{g.name}</b>
+              <span className="text-xs text-muted">{num(g.items)} کالا · مجموع موجودی {num(g.total)}</span>
+            </div>
+            <div className="mt-2 flex items-end gap-2">
+              <Field label="حد سفارش گروه" className="max-w-40"><Input type="number" value={edit[g.id] ?? String(g.min_stock)} onChange={(e) => setEdit({ ...edit, [g.id]: e.target.value })} dir="ltr" className="text-left" /></Field>
+              <Button size="sm" variant="secondary" loading={save.isPending && save.variables?.id === g.id} onClick={() => save.mutate(g)}>ذخیره</Button>
+              <button type="button" aria-label="حذف گروه" className="grid size-9 place-items-center rounded-lg text-danger hover:bg-danger/10" onClick={() => { if (window.confirm(`گروه «${g.name}» حذف شود؟ کالاها حذف نمی‌شوند.`)) del.mutate(g); }}><Trash2 className="size-4" /></button>
+            </div>
+          </div>
+        ))}
+        {groups.data && groups.data.length === 0 && <p className="text-sm text-muted">هنوز گروهی ندارید.</p>}
+      </div>
+      <h3 className="mb-2 mt-5 text-sm font-semibold">گروه جدید</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="نام گروه"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="مثلا گوشت" /></Field>
+        <Field label="حد سفارش گروه (کیلو)"><Input type="number" value={min} onChange={(e) => setMin(e.target.value)} dir="ltr" className="text-left" /></Field>
+      </div>
+      <Button className="mt-3" disabled={!name.trim()} loading={add.isPending} onClick={() => add.mutate()}>ساخت گروه</Button>
+    </Sheet>
+  );
 }
 
 function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
@@ -192,6 +250,8 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
   const [kind, setKind] = useState("adjust");
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
+  const groups = useQuery({ queryKey: ["erp-stock-groups"], queryFn: () => api.get<Group[]>("/erp/stock-groups/"), enabled: canDetails });
+  const [group, setGroup] = useState(row.stock_group ? String(row.stock_group) : "");
   const [f, setF] = useState({ sku: row.sku, shelf: row.shelf, min_stock: String(row.min_stock), cost_price: String(toToman(row.cost_price ?? 0) ?? 0) });
   const [below, setBelow] = useState(false);
   const [show, setShow] = useState(row.is_active);   // انتشار انتخاب آگاهانه‌ی واحد فروش است؛ قیمت‌گذاری خودکار منتشر نمی‌کند
@@ -207,7 +267,7 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
     onSuccess: (r) => { toast(`موجودی جدید: ${num(r.stock)}`); setValue(""); setNote(""); refresh(); },
   });
   const save = useMutation({
-    mutationFn: () => api.patch(`/erp/inventory/${row.id}/`, { sku: f.sku, shelf: f.shelf, min_stock: Number(f.min_stock || 0), ...(seeCost ? { cost_price: toIntRial(f.cost_price) } : {}) }),
+    mutationFn: () => api.patch(`/erp/inventory/${row.id}/`, { sku: f.sku, shelf: f.shelf, stock_group: group ? Number(group) : null, ...(group ? {} : { min_stock: Number(f.min_stock || 0) }), ...(seeCost ? { cost_price: toIntRial(f.cost_price) } : {}) }),
     onSuccess: () => { toast("ذخیره شد"); refresh(); },
     onError: (e: Error) => toast(e.message, "danger"),
   });
@@ -287,7 +347,10 @@ function ProductSheet({ row, onClose }: { row: Row; onClose: () => void }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="کد کالا / بارکد"><Input value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} dir="ltr" className="text-left" /></Field>
         <Field label="محل قفسه"><Input value={f.shelf} onChange={(e) => setF({ ...f, shelf: e.target.value })} placeholder="مثلا A-3" /></Field>
-        <Field label="حد سفارش مجدد" hint="با رسیدن موجودی به این عدد، هشدار کمبود می‌گیرید"><Input type="number" value={f.min_stock} onChange={(e) => setF({ ...f, min_stock: e.target.value })} dir="ltr" className="text-left" /></Field>
+        <Field label="گروه انبار" hint="برای چند کالای هم‌جنس (مثلا همهٔ وزن‌های گوشت): حد سفارش برای مجموع گروه است"><Select value={group} onChange={(e) => setGroup(e.target.value)}><option value="">— بدون گروه —</option>{(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.name} (حد سفارش {num(g.min_stock)})</option>)}</Select></Field>
+        {group
+          ? <p className="self-end pb-2 text-xs leading-6 text-brand">حد سفارش این کالا از گروه می‌آید و برای مجموع موجودی اعضای گروه سنجیده می‌شود.</p>
+          : <Field label="حد سفارش مجدد" hint="با رسیدن موجودی به این عدد، هشدار کمبود می‌گیرید"><Input type="number" value={f.min_stock} onChange={(e) => setF({ ...f, min_stock: e.target.value })} dir="ltr" className="text-left" /></Field>}
         {seeCost && <Field label="قیمت تمام‌شده (دستی)" hint="معمولا خودکار از فاکتور خرید به‌روز می‌شود"><PriceInput value={f.cost_price} onChange={(v) => setF({ ...f, cost_price: v })} /></Field>}
       </div>
       <Button className="mt-3" variant="secondary" loading={save.isPending} onClick={() => save.mutate()}>ذخیره مشخصات</Button>

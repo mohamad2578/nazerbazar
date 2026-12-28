@@ -109,11 +109,26 @@ def sales_report(store, start: date, end: date) -> dict:
     }
 
 
-def inventory_status(p: ShopProduct) -> str:
+def group_totals(store) -> dict[int, dict]:
+    """مجموع موجودی هر گروه انبار: {id: {name, min_stock, total, items}} (موجودی نامحدود حساب نمی‌شود)."""
+    from .erp import StockGroup
+
+    out = {g.pk: {"name": g.name, "min_stock": g.min_stock, "total": 0, "items": 0} for g in StockGroup.objects.filter(store=store)}
+    for gid, st in ShopProduct.objects.filter(store=store, stock_group__isnull=False, archived_at__isnull=True, stock__isnull=False).values_list("stock_group", "stock"):
+        if gid in out:
+            out[gid]["total"] += max(0, st)
+            out[gid]["items"] += 1
+    return out
+
+
+def inventory_status(p: ShopProduct, groups: dict | None = None) -> str:
     if p.stock is None:
         return "unlimited"
     if p.stock <= 0:
         return "out"
+    g = groups.get(p.stock_group_id) if groups and p.stock_group_id else None
+    if g:        # کالای عضو گروه: حد سفارش فقط برای مجموع گروه است
+        return "low" if g["min_stock"] and g["total"] <= g["min_stock"] else "ok"
     if p.min_stock and p.stock <= p.min_stock:
         return "low"
     return "ok"
@@ -130,8 +145,10 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(sku__icontains=q) | Q(brand__icontains=q))
     rows = []
+    groups = group_totals(store)
     for p in qs:
-        st = inventory_status(p)
+        st = inventory_status(p, groups)
+        grp = groups.get(p.stock_group_id) if p.stock_group_id else None
         if status and st != status:
             continue
         stock = p.stock or 0
@@ -147,7 +164,8 @@ def inventory_rows(store, q: str = "", status: str = "") -> list[dict]:
             shown_old = round(best.old_price / max(1, best.base_qty)) if best.old_price else None
         rows.append({
             "id": p.pk, "name": p.name, "brand": p.brand, "sku": p.sku, "shelf": p.shelf, "image": p.image.url if p.image else None,
-            "unit_display": p.get_unit_display(), "stock": p.stock, "min_stock": p.min_stock, "cost_price": p.cost_price,
+            "unit_display": p.get_unit_display(), "stock": p.stock, "min_stock": grp["min_stock"] if grp else p.min_stock, "cost_price": p.cost_price,
+            "stock_group": p.stock_group_id, "group_name": grp["name"] if grp else "", "group_total": grp["total"] if grp else None,
             "price": shown, "old_price": shown_old, "consumer_price": max(shown_old or 0, shown or 0) or None,
             "stock_factor": fac, "sale_units": (stock // fac) if p.stock is not None else None,
             "is_active": p.is_active or bool(packs), "value": stock * p.cost_price, "sale_value": round(stock * sp), "status": st,

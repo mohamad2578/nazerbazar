@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from .commerce import Courier
 from .erp import Coupon, PurchaseInvoice, PurchaseItem, StockMovement, Supplier, SupplierPayment
-from .erp_reports import COST, LINE, _delivered, _sum, courier_ledger, inventory_rows, sales_report
+from .erp_reports import COST, LINE, _delivered, _sum, courier_ledger, group_totals, inventory_rows, sales_report
 from .models import ShopProduct
 from .orders import Order, OrderEvent, OrderItem
 
@@ -137,19 +137,26 @@ def reorder_suggestions(store, cover_days: int = 30) -> list[dict]:
                             .values_list("product", "invoice__supplier", "invoice__supplier__name")):
         last_supplier[pid] = (sid, sname)
     out = []
+    groups = group_totals(store)
     for p in ShopProduct.objects.filter(store=store, stock__isnull=False, archived_at__isnull=True).order_by("name"):
+        grp = groups.get(p.stock_group_id) if p.stock_group_id else None
         daily = sold.get(p.pk, 0) / 30
         cover = round(p.stock / daily, 1) if daily else None
         need = ceil(daily * cover_days)
-        low = p.stock <= 0 or (p.min_stock and p.stock <= p.min_stock)
+        if grp:        # کالای عضو گروه: کمبود یعنی مجموع گروه به حد سفارش گروه رسیده
+            low = p.stock <= 0 or bool(grp["min_stock"] and grp["total"] <= grp["min_stock"])
+            min_stock = grp["min_stock"]
+        else:
+            low = p.stock <= 0 or (p.min_stock and p.stock <= p.min_stock)
+            min_stock = p.min_stock
         if not (low or (cover is not None and cover < 14)):
             continue
-        qty = max(need - p.stock, (p.min_stock or 0) * 2 - p.stock, 0)
+        qty = max(need - p.stock, 0 if grp else (min_stock or 0) * 2 - p.stock, 0)
         if qty <= 0:
             continue
         sid, sname = last_supplier.get(p.pk, (None, ""))
         out.append({
-            "id": p.pk, "name": p.name, "stock": p.stock, "min_stock": p.min_stock, "sold_30d": sold.get(p.pk, 0), "cover_days": cover,
+            "id": p.pk, "name": p.name, "stock": p.stock, "min_stock": min_stock, "group_name": grp["name"] if grp else "", "sold_30d": sold.get(p.pk, 0), "cover_days": cover,
             "suggested_qty": qty, "unit_cost": p.cost_price, "estimate": qty * p.cost_price, "supplier": sid, "supplier_name": sname,
             "urgency": "out" if p.stock <= 0 else ("low" if low else "soon"),
         })

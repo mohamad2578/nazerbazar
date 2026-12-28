@@ -1468,7 +1468,8 @@ class FeaturedShopTests(Base):
         self.assertEqual((self.oil.stock, self.oil.sold_out), (0, True))
         r = self.order(items=[{"product": self.oil.pk, "quantity": 1}])
         self.assertEqual(r.status_code, 400)
-        self.assertTrue(APIClient().get(f"/api/public/stores/{self.fstore.pk}/shop/").data[0]["sold_out"] is True)
+        listed = {x["id"] for x in APIClient().get(f"/api/public/stores/{self.fstore.pk}/shop/").data}
+        self.assertNotIn(self.oil.pk, listed)                 # ناموجود تا موجود شدن از فهرست مشتری بیرون است
 
     def test_per_user_limit_counts_previous_orders_and_cancel_frees_it(self):
         first = self.order(items=[{"product": self.rice.pk, "quantity": 2}])

@@ -871,7 +871,7 @@ class StaffUnitTests(Base):
         self.assertEqual({p.variant_group for p in rows}, {"g1"})
         self.assertEqual(sorted(p.stock for p in rows), [0, 5, 10])
         pub = [p for p in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data if p["id"] in ids]
-        self.assertEqual(len(pub), 3)
+        self.assertEqual(len(pub), 2)                       # وزن ناموجود (۰) تا موجود شدن از فهرست مشتری بیرون است
         self.assertTrue(all(p["variant_group"] == "g1" and p["variant_label"] for p in pub))
         # سرپرست فروش هم می‌تواند وزن جدیدی به گروه اضافه کند
         r = self.c(self.u["sales"]).post("/api/shop-products/", {
@@ -1145,6 +1145,66 @@ class StaffUnitTests(Base):
         order_services.release_unpaid_order(Order.objects.get(pk=r.data["id"]), "آزمون")
         bag.refresh_from_db()
         self.assertEqual(bag.stock, 100)
+
+    def test_stock_group_reorder_level_applies_to_the_whole_group(self):
+        """حد سفارش «گوشت» برای مجموع اقلام است: تا مجموع بالای حد باشد قلم‌ها «کمبود» نیستند و با رسیدن به حد، همه کمبود می‌شوند."""
+        from apps.shop.models import ShopProduct, StockGroup
+
+        a = ShopProduct.objects.create(store=self.fs, name="گوشت ۱ کیلویی", unit="kg", price=1_000_000, stock=30, min_stock=25, status="approved")
+        b = ShopProduct.objects.create(store=self.fs, name="گوشت ۲ کیلویی", unit="kg", price=2_000_000, stock=30, min_stock=25, status="approved")
+        sales, purch = self.c(self.u["sales"]), self.c(self.u["purchasing"])
+        rows = lambda: {x["id"]: x for x in self.c(self.u["sales"]).get("/api/erp/inventory/").data["results"]}
+        self.assertEqual(rows()[a.pk]["status"], "ok")                             # بدون گروه: حد خودش (۳۰ > ۲۵)
+        self.assertEqual(sales.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 40}, format="json").status_code, 403)
+        r = purch.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 40}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        gid = r.data["id"]
+        self.assertEqual(purch.post("/api/erp/stock-groups/", {"name": "گوشت", "min_stock": 5}, format="json").status_code, 400)   # نام تکراری
+        for p in (a, b):
+            self.assertEqual(purch.patch(f"/api/erp/inventory/{p.pk}/", {"stock_group": gid}, format="json").status_code, 200)
+        got = rows()
+        self.assertEqual((got[a.pk]["status"], got[a.pk]["min_stock"], got[a.pk]["group_total"], got[a.pk]["group_name"]), ("ok", 40, 60, "گوشت"))
+        ShopProduct.objects.filter(pk=a.pk).update(stock=15)                       # مجموع ۴۵ هنوز بالای ۴۰
+        self.assertEqual(rows()[a.pk]["status"], "ok")
+        ShopProduct.objects.filter(pk=b.pk).update(stock=25)                       # مجموع ۴۰ = حد
+        got = rows()
+        self.assertEqual((got[a.pk]["status"], got[b.pk]["status"]), ("low", "low"))
+        grp = purch.get("/api/erp/stock-groups/").data
+        self.assertEqual((grp[0]["total"], grp[0]["items"]), (40, 2))
+        # هشدار فقط هنگام عبور مجموع گروه از حد سفارش (یک‌بار)
+        from apps.accounts.models import Notification
+        from apps.shop import inventory
+
+        ShopProduct.objects.filter(pk__in=[a.pk, b.pk]).update(stock=30)
+        before = Notification.objects.filter(title__contains="گروه «گوشت»").count()
+        inventory.record(a.pk, -25, inventory.Kind.SALE, ref="T1")                  # مجموع ۶۰ → ۳۵ (زیر ۴۰)
+        n1 = Notification.objects.filter(title__contains="گروه «گوشت»").count()
+        self.assertGreater(n1, before)
+        inventory.record(a.pk, -1, inventory.Kind.SALE, ref="T2")                   # دوباره زیر حد؛ اعلان تازه نمی‌آید
+        self.assertEqual(Notification.objects.filter(title__contains="گروه «گوشت»").count(), n1)
+        ShopProduct.objects.filter(pk=a.pk).update(stock=15)
+        ShopProduct.objects.filter(pk=b.pk).update(stock=25)
+        # حذف گروه: کالاها به حد سفارش خودشان برمی‌گردند
+        self.assertEqual(purch.delete(f"/api/erp/stock-groups/{gid}/").status_code, 204)
+        a.refresh_from_db()
+        self.assertIsNone(a.stock_group_id)
+        self.assertEqual(rows()[a.pk]["status"], "low")                            # ۱۵ ≤ ۲۵
+
+    def test_sold_out_products_leave_the_customer_list_and_return_on_restock(self):
+        """ناموجود (موجودی کمتر از واحد هر عدد) از فهرست مشتری بیرون می‌رود؛ با موجود شدن برمی‌گردد. انبار همچنان آن را می‌بیند."""
+        from apps.shop.models import ShopProduct
+
+        a = ShopProduct.objects.create(store=self.fs, name="مرغ ۲ کیلویی", unit="kg", price=1_000_000, stock=0, status="approved", is_active=True)
+        bag = ShopProduct.objects.create(store=self.fs, name="برنج ۱۰ کیلویی", unit="kg", price=3_000_000, stock=9, base_qty=10, status="approved", is_active=True)
+        names = lambda: {x["name"] for x in APIClient().get(f"/api/public/stores/{self.fs.pk}/shop/").data}
+        self.assertNotIn("مرغ ۲ کیلویی", names())
+        self.assertNotIn("برنج ۱۰ کیلویی", names())                                  # ۹ کیلو کمتر از یک کیسهٔ ۱۰ کیلویی
+        ShopProduct.objects.filter(pk=a.pk).update(stock=5)
+        ShopProduct.objects.filter(pk=bag.pk).update(stock=10)
+        self.assertIn("مرغ ۲ کیلویی", names())
+        self.assertIn("برنج ۱۰ کیلویی", names())
+        inv = {x["name"] for x in self.c(self.u["sales"]).get("/api/erp/inventory/").data["results"]}
+        self.assertTrue({"مرغ ۲ کیلویی", "برنج ۱۰ کیلویی"} <= inv)
 
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000

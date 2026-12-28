@@ -402,6 +402,17 @@ class MyShopProductViewSet(ScopedModelViewSet):
                "/panel/other-prices")
 
 
+
+def in_stock_only(qs):
+    """کالای ناموجود از فهرست مشتری بیرون می‌رود و با موجود شدن (خرید، انبارگردانی، لغو سفارش) خودکار برمی‌گردد.
+    ناموجود یعنی موجودی کمتر از واحد هر عدد (ضریب انبار)؛ موجودی خالی = نامحدود. کالای بستهٔ فروش از موجودی کالای اصلی سنجیده می‌شود."""
+    from django.db.models import F, Q
+
+    out = (Q(base_product__isnull=True, stock__isnull=False, stock__lt=F("base_qty"))
+           | Q(base_product__isnull=False, base_product__stock__isnull=False, base_product__stock__lt=F("base_qty")))
+    return qs.exclude(out)
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def public_shop(request, pk):
@@ -414,6 +425,7 @@ def public_shop(request, pk):
     qs = store.shop_products.filter(
         is_active=True, status=ShopProduct.Status.APPROVED
     ).select_related("category", "store__union", "base_product").exclude(pack_products__isnull=False)   # کالای اصلی انبار که بستهٔ فروش دارد، مستقیم عرضه نمی‌شود
+    qs = in_stock_only(qs)
     if (category := request.query_params.get("category", "")).isdigit():
         qs = qs.filter(category_id=int(category))
     if q := request.query_params.get("q"):
@@ -435,6 +447,7 @@ def public_shop_products(request):
         is_active=True, is_available=True, status=ShopProduct.Status.APPROVED,
         store__status=Store.Status.ACTIVE,
     ).select_related("store__union", "category", "base_product").exclude(pack_products__isnull=False)
+    qs = in_stock_only(qs)
     if (county := request.query_params.get("county", "")).isdigit():
         qs = stores_in_county(qs, int(county), prefix="store__")
     if (category := request.query_params.get("category", "")).isdigit():
@@ -555,9 +568,10 @@ def public_special_offers(request):
             is_special=True, is_active=True, status=ShopProduct.Status.APPROVED,
             store__status=Store.Status.ACTIVE, old_price__gt=F("price"),
         )
-        .select_related("store")
+        .select_related("store", "base_product")
         .annotate(off=ExpressionWrapper((F("old_price") - F("price")) * 1.0 / F("old_price"), output_field=FloatField()))
     )
+    qs = in_stock_only(qs)
     if (county := request.query_params.get("county", "")).isdigit():
         qs = stores_in_county(qs, int(county), prefix="store__")
     if q := request.query_params.get("q"):

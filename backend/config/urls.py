@@ -53,6 +53,7 @@ router.register("shop-categories", shop.ShopCategoryViewSet, basename="shop-cate
 router.register("shop-products", shop.MyShopProductViewSet, basename="shop-product")
 router.register("shop-bundles", shop.ShopBundleViewSet, basename="shop-bundle")
 router.register("couriers", courier_api.CourierViewSet, basename="courier")
+router.register("erp/stock-groups", erp_api.StockGroupViewSet, basename="erp-stock-group")
 router.register("erp/movements", erp_api.MovementViewSet, basename="erp-movement")
 router.register("erp/suppliers", erp_api.SupplierViewSet, basename="erp-supplier")
 router.register("erp/purchases", erp_api.PurchaseViewSet, basename="erp-purchase")

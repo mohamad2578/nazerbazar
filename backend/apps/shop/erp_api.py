@@ -16,7 +16,7 @@ from rest_framework.response import Response
 
 from . import erp_reports, inventory, staff
 from .data_exchange import _t
-from .erp import Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier, SupplierPayment
+from .erp import StockGroup, Expense, PurchaseInvoice, PurchaseItem, StockMovement, StoreSettings, Supplier, SupplierPayment
 from .models import ShopProduct
 
 
@@ -164,6 +164,17 @@ def inventory_update(request, pk):
 def _update_product(request, store, p):
     d = request.data
     me = request.user
+    if "stock_group" in d and not staff.can(me, "catalog.details", store):
+        raise PermissionDenied("ویرایش گروه انبار در حوزهٔ واحد شما نیست.")
+    if "stock_group" in d:
+        gid = d["stock_group"]
+        if gid in (None, "", 0, "0"):
+            p.stock_group = None
+        else:
+            try:
+                p.stock_group = StockGroup.objects.get(pk=int(gid), store=store)
+            except (StockGroup.DoesNotExist, TypeError, ValueError):
+                raise ValidationError({"stock_group": "گروه انبار نامعتبر است."})
     for f, perm in (("sku", "catalog.details"), ("shelf", "catalog.details"), ("min_stock", "catalog.details"),
                     ("cost_price", "cost.view"), ("price", "catalog.pricing"), ("old_price", "catalog.pricing"), ("is_active", "catalog.pricing")):
         if f in d and not staff.can(me, perm, store):
@@ -184,7 +195,7 @@ def _update_product(request, store, p):
         p.min_stock = _int(d["min_stock"], "min_stock", maximum=MAX_QTY)
     if "cost_price" in d:
         p.cost_price = _int(d["cost_price"], "cost_price")
-    sent = [f for f in ("sku", "shelf", "min_stock", "cost_price", "price", "old_price", "is_active") if f in d]
+    sent = [f for f in ("sku", "shelf", "min_stock", "cost_price", "price", "old_price", "is_active", "stock_group") if f in d]
     p.save(update_fields=[*sent, "updated_at"])
     # قیمت خرید از فروش پنهان است؛ فقط یک پرچم برمی‌گردد تا فروش بداند قیمتش زیر قیمت تمام‌شده است
     return Response({"ok": True, "below_cost": bool(p.cost_price and p.price and p.price < p.cost_price)})
@@ -446,6 +457,68 @@ class ExpenseSerializer(serializers.ModelSerializer):
         if v <= 0:
             raise serializers.ValidationError("مبلغ باید بیشتر از صفر باشد.")
         return v
+
+
+class StockGroupSerializer(serializers.ModelSerializer):
+    total = serializers.SerializerMethodField()
+    items = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockGroup
+        fields = ["id", "name", "min_stock", "total", "items"]
+
+    def _agg(self, obj):
+        return erp_reports.group_totals(obj.store).get(obj.pk, {"total": 0, "items": 0})
+
+    def get_total(self, obj):
+        return self._agg(obj)["total"]
+
+    def get_items(self, obj):
+        return obj.products.filter(archived_at__isnull=True).count()
+
+    def validate_name(self, v):
+        v = (v or "").strip()
+        if not v:
+            raise serializers.ValidationError("نام گروه را بنویسید.")
+        return v[:60]
+
+    def validate_min_stock(self, v):
+        if v > MAX_QTY:
+            raise serializers.ValidationError("عدد خیلی بزرگ است.")
+        return v
+
+
+class StockGroupViewSet(viewsets.ModelViewSet):
+    """گروه‌های انبار (حد سفارش برای مجموع چند کالا، مثل «گوشت»). خواندن: دیدن کاتالوگ؛ نوشتن: ویرایش مشخصات کالا."""
+    serializer_class = StockGroupSerializer
+    pagination_class = None
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_permissions(self):
+        perm = "catalog.read" if self.request.method in ("GET", "HEAD", "OPTIONS") else "catalog.details"
+        return [IsAuthenticated(), staff.perm_class(perm)()]
+
+    def get_queryset(self):
+        return StockGroup.objects.filter(store=featured_store(self.request)).select_related("store")
+
+    def _check_unique(self, serializer):
+        name = serializer.validated_data.get("name")
+        qs = StockGroup.objects.filter(store=featured_store(self.request), name=name)
+        if serializer.instance:
+            qs = qs.exclude(pk=serializer.instance.pk)
+        if name and qs.exists():
+            raise ValidationError({"name": "گروهی با این نام وجود دارد."})
+
+    def perform_create(self, serializer):
+        self._check_unique(serializer)
+        serializer.save(store=featured_store(self.request))
+
+    def perform_update(self, serializer):
+        self._check_unique(serializer)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        instance.delete()            # کالاها بدون گروه می‌مانند و حد سفارش خودشان دوباره اعمال می‌شود
 
 
 class ExpenseViewSet(viewsets.ModelViewSet):

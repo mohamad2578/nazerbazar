@@ -52,7 +52,19 @@ def record(product_id: int, delta: int, kind: str, *, ref: str = "", note: str =
         store_id=p.store_id, product=p, kind=kind, qty=delta, unit_cost=move_cost, balance_after=new,
         ref=ref[:40], note=note[:200], by=by,
     )
-    if delta < 0 and ((p.min_stock and cur > p.min_stock >= new) or (new <= 0 < cur)):
+    grp = p.stock_group if p.stock_group_id else None
+    grp_cross = False
+    if grp and delta < 0 and grp.min_stock:
+        from django.db.models import Sum
+
+        after = ShopProduct.objects.filter(stock_group=grp, archived_at__isnull=True, stock__isnull=False).aggregate(s=Sum("stock"))["s"] or 0
+        grp_cross = after + delta * -1 > grp.min_stock >= after           # مجموع گروه از حد سفارش پایین رفت
+        if grp_cross:
+            from . import staff
+
+            staff.notify_units(p.store, ["purchasing", "warehouse"], f"کمبود موجودی گروه «{grp.name}»",
+                               f"مجموع موجودی گروه به {after} رسید (حد سفارش گروه {grp.min_stock}). خرید جدید ثبت کنید.", "/panel/erp/inventory")
+    if delta < 0 and (((p.min_stock and cur > p.min_stock >= new) and not grp) or (new <= 0 < cur)):
         # عبور از حد سفارش مجدد یا صفر شدن موجودی (حتی بدون حد سفارش)؛ فقط یک‌بار هنگام عبور اعلان می‌رود
         from . import staff
 

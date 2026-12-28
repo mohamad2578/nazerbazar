@@ -76,6 +76,25 @@ class Supplier(TimeStamped):
         return self.name
 
 
+class StockGroup(models.Model):
+    """گروه انبار (مثلا «گوشت» یا «مرغ»): حد سفارش برای مجموع موجودی کالاهای عضو است، نه هر کالا جدا.
+    موجودی هر کالا به کیلو (واحد خودش) است و مجموع اعضا با حد سفارش گروه سنجیده می‌شود."""
+
+    store = models.ForeignKey("orgs.Store", on_delete=models.CASCADE, related_name="stock_groups")
+    name = models.CharField("نام گروه", max_length=60)
+    min_stock = models.PositiveIntegerField("حد سفارش مجدد گروه", default=0, help_text="با رسیدن مجموع موجودی اعضا به این عدد هشدار کمبود داده می‌شود")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "گروه انبار"
+        verbose_name_plural = "گروه‌های انبار"
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(fields=["store", "name"], name="uniq_stockgroup_store_name")]
+
+    def __str__(self):
+        return self.name
+
+
 class StockMovement(models.Model):
     """دفتر حرکت کالا؛ هر تغییر موجودی یک ردیف دارد و موجودی پس از آن (balance_after) ثبت می‌شود."""
 

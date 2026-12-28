@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Package, Plus, ShoppingCart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Badge, cx, ErrorBox, Loading } from "../../components/ui";
+import { cx, ErrorBox, Loading } from "../../components/ui";
 import { api } from "../../lib/api";
 import { num, toman } from "../../lib/format";
 import { baseName, capNote, capOf, kgOf, labelOf, type Product, Stepper } from "./FeaturedStorefront";
@@ -53,7 +53,7 @@ export default function ProductPage() {
       <div className="grid gap-5 md:grid-cols-2">
         <div className="relative grid aspect-square place-items-center overflow-hidden rounded-2xl border border-line bg-white">
           {img ? <img src={img} alt={baseName(p)} decoding="async" className="size-full object-contain p-4" /> : <Package className="size-16 text-muted/40" />}
-          {!multi && p.discount_percent ? <Badge tone="danger" className="absolute right-3 top-3 !px-2.5 !py-1 text-sm font-extrabold">{num(p.discount_percent)}٪ تخفیف</Badge> : null}
+          {!multi && p.discount_percent ? <span className="absolute right-3 top-3 rounded-full bg-danger px-3 py-1 text-sm font-extrabold text-white shadow-sm">{num(p.discount_percent)}٪</span> : null}
         </div>
         <div className="space-y-4">
           <div>

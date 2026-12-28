@@ -208,7 +208,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                   <Card key={p.variant_group} className={cx("flex gap-3 p-3", !live.length && "opacity-70")}>
                     <Link to={`/s/${storeId}/shop/p/${p.id}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-white sm:size-28" aria-label={baseName(p)}>
                       {gimg ? <img src={gimg} alt="" loading="lazy" decoding="async" className="size-full object-contain p-1.5" /> : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
-                      {maxOff > 0 && <Badge tone="danger" className="absolute right-1 top-1 !px-2 !py-1 text-xs font-extrabold">تا {num(maxOff)}٪</Badge>}
+                      {maxOff > 0 && <span className="absolute right-1 top-1 rounded-full bg-danger px-2.5 py-1 text-xs font-extrabold text-white shadow-sm">تا {num(maxOff)}٪</span>}
                       {!live.length && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
                     </Link>
                     <div className="flex min-w-0 flex-1 flex-col">
@@ -237,7 +237,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     {p.image
                       ? <img src={p.image} alt="" loading="lazy" decoding="async" className="size-full object-contain p-1.5" />
                       : <span className="grid size-full place-items-center text-muted"><Package className="size-8" /></span>}
-                    {p.discount_percent ? <Badge tone="danger" className="absolute right-1 top-1 !px-2 !py-1 text-xs font-extrabold">{num(p.discount_percent)}٪</Badge> : null}
+                    {p.discount_percent ? <span className="absolute right-1 top-1 rounded-full bg-danger px-2.5 py-1 text-xs font-extrabold text-white shadow-sm">{num(p.discount_percent)}٪</span> : null}
                     {out && <div className="absolute inset-0 grid place-items-center bg-surface/75 text-xs font-bold text-muted">ناموجود</div>}
                   </Link>
                   <div className="flex min-w-0 flex-1 flex-col">
@@ -294,7 +294,7 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">
                         <span className="text-sm font-bold">{labelOf(v)}</span>
-                        {v.discount_percent ? <Badge tone="danger" className="!px-2 !py-0.5 text-xs font-bold">{num(v.discount_percent)}٪</Badge> : null}
+                        {v.discount_percent ? <span className="rounded-full bg-danger px-2.5 py-0.5 text-xs font-extrabold text-white">{num(v.discount_percent)}٪</span> : null}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                         <span className="whitespace-nowrap font-bold tabular text-ok">{toman(v.price)}</span>

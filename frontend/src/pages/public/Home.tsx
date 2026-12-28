@@ -254,8 +254,10 @@ function FeaturedStrip() {
           <ul ref={rail} className="flex snap-x gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {items.map((p) => {
               const multi = p.variant_group ? (groups.get(p.variant_group) ?? 1) > 1 : false;
-              const pct = p.discount_percent ?? 0;
-              const min = multi ? Math.min(...q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out).map((x) => x.price)) : p.price;
+              const live = multi ? q.data!.filter((x) => x.variant_group === p.variant_group && !x.sold_out) : [];
+              // کالای چندوزنی: بیشترین تخفیف بین وزن‌ها با «تا» نشان داده می‌شود
+              const pct = multi ? Math.max(0, ...live.map((x) => x.discount_percent ?? 0)) : (p.discount_percent ?? 0);
+              const min = multi ? Math.min(...live.map((x) => x.price)) : p.price;
               return (
                 <li key={p.id} className="w-36 shrink-0 snap-start sm:w-44">
                   <Link to={`/s/${id}/shop/p/${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-[box-shadow,transform] duration-150 hover:shadow-lg active:scale-[0.98]">
@@ -265,7 +267,7 @@ function FeaturedStrip() {
                     <span className="flex flex-1 flex-col gap-1 p-2 sm:gap-1.5 sm:p-2.5">
                       <span className="line-clamp-2 min-h-9 text-xs font-bold leading-[18px] sm:min-h-10 sm:text-[13px] sm:leading-5">{p.name}</span>
                       <span className="mt-auto flex items-center justify-between gap-1">
-                        {pct > 0 && !multi ? <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-extrabold text-white">{num(pct)}٪</span> : <span />}
+                        {pct > 0 ? <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-extrabold text-white">{multi ? "تا " : ""}{num(pct)}٪</span> : <span />}
                         {pct > 0 && !multi && p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
                       </span>
                       <span className="text-sm font-extrabold tabular text-brand">{multi ? "از " : ""}{toman(min)}</span>

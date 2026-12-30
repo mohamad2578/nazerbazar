@@ -237,8 +237,9 @@ def available(user, store):
     """منبع‌ها و فیلدهای مجاز این کاربر."""
     from . import report_center
 
-    unit, ok = report_center.access(user, store)
-    if not ok:
+    # گزارش‌ساز: مدیر، همهٔ اعضای فروش، خرید و انبار (نه فقط سرپرست)، و سرپرست مالی؛ هر کس فقط منبع و ستون‌های واحد خودش را می‌بیند
+    unit = staff.unit_of(user, store)
+    if not (unit == staff.MANAGER or unit in (S, W, P) or (unit == A and staff.is_head(user))):
         return []
     out = []
     for key, s in SOURCES.items():

@@ -29,7 +29,7 @@ class StaffUnitTests(Base):
             user = User.objects.create_user(mobile, role=Role.STORE, first_name=unit)
             StoreStaff.objects.create(store=cls.fs, user=user, unit=unit, is_head=True)
             cls.u[unit] = user
-        emp = User.objects.create_user("09127773003", role=Role.STORE, first_name="emp")
+        emp = User.objects.create_user("09127779103", role=Role.STORE, first_name="emp")
         StoreStaff.objects.create(store=cls.fs, user=emp, unit="warehouse")
         cls.wh_emp = emp
 
@@ -201,7 +201,7 @@ class StaffUnitTests(Base):
         self.assertEqual(self.rice.stock, 70)
         url = f"/api/erp/purchases/{inv['id']}/void/"
         # فقط سرپرست خرید یا مدیر، و با دلیل
-        emp = User.objects.create_user("09127773004", role=Role.STORE)
+        emp = User.objects.create_user("09127779104", role=Role.STORE)
         from apps.shop.erp import StoreStaff
         StoreStaff.objects.create(store=self.fs, user=emp, unit="purchasing")
         self.assertEqual(self.c(emp).post(url, {"reason": "x"}, format="json").status_code, 403)
@@ -1347,6 +1347,13 @@ class StaffUnitTests(Base):
         self.assertNotIn("total", orders_fields)
         for src in ("customers", "purchase_invoices", "supplier_payments", "expenses", "orders"):
             self.assertEqual(run(self.owner, {"source": src}).status_code, 200, src)
+        # عضو عادی (نه سرپرست) فروش/خرید/انبار هم گزارش‌ساز را دارد؛ عضو عادی مالی ندارد
+        from apps.shop.erp import StoreStaff
+
+        for unit, mobile, expect in (("purchasing", "09127778201", 200), ("warehouse", "09127778202", 200), ("sales", "09127778203", 200), ("accounting", "09127778204", 403)):
+            member = User.objects.create_user(mobile, role=Role.STORE, first_name=unit)
+            StoreStaff.objects.create(store=self.fs, user=member, unit=unit, is_head=False)
+            self.assertEqual(self.c(member).get("/api/erp/report-builder/").status_code, expect, unit)
         # شرط نامعتبر برای نوع ستون
         self.assertEqual(run(self.owner, {"source": "orders", "filters": [{"field": "total", "op": "contains", "value": "1"}]}).status_code, 400)
 

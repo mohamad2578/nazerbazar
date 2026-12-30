@@ -217,9 +217,8 @@ export default function FeaturedStorefront({ storeId, storeName }: { storeId: nu
                       <Link to={`/s/${storeId}/shop/p/${p.id}`} className="line-clamp-2 text-sm font-semibold leading-5 hover:text-brand">{baseName(p)}</Link>
                       <div className="mt-0.5 text-[11px] text-muted">{num(variants.length)} وزن مختلف</div>
                       <div className="mt-1.5">
-                        <div className="text-[11px] text-muted">شروع قیمت از</div>
-                        <div className="font-bold tabular text-ok">{toman(from)}</div>
-                        {perKg > 0 && <div className="mt-0.5 text-[11px] text-muted">قیمت هر کیلو از <b className="tabular text-text">{toman(perKg)}</b></div>}
+                        {perKg > 0 && <div className="text-[11px] text-muted">قیمت هر کیلو</div>}
+                        <div className="font-bold tabular text-ok">{toman(perKg > 0 ? perKg : from)}</div>
                       </div>
                       <div className="mt-auto pt-2">
                         <button onClick={() => setOpenGroup(p.variant_group!)} className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-xl bg-brand text-sm text-brand-ink">

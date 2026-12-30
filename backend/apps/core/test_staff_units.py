@@ -1234,6 +1234,10 @@ class StaffUnitTests(Base):
         every = get("?days=all")
         self.assertEqual(sorted(r["left"] for r in every), [100, 900])           # «همه»: هر تاریخ ثبت‌شده
         self.assertTrue(all(r["state"] == "دارای تاریخ انقضا" for r in every))
+        csv_all = self.c(self.u["warehouse"]).get("/api/erp/report-center/expiry/?days=all&download=csv")
+        self.assertEqual(csv_all.status_code, 200)
+        self.assertEqual(csv_all.content.decode("utf-8-sig").count("ماست"), 2)           # خروجی هم همهٔ تاریخ‌ها را دارد
+        self.assertEqual(self.c(self.u["warehouse"]).get("/api/erp/report-center/expiry/?days=60&download=csv").content.decode("utf-8-sig").count("ماست"), 0)
         far.delete()
 
     def test_stock_report_has_consumer_price(self):

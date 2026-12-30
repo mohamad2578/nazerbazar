@@ -31,7 +31,7 @@ PERMS: dict[str, set[str]] = {
     "purchase.write": {U.PURCHASING},
     "expiry.write": {U.PURCHASING},                       # ثبت یا اصلاح تاریخ انقضا و بچ
     "supplier.write": {U.PURCHASING},
-    "supplier.pay": {U.ACCOUNTING},
+    "supplier.pay": {U.ACCOUNTING, U.PURCHASING},       # پرداخت به تامین‌کننده و تسویه فاکتور
     # سفارش و فروش
     "orders.read": {U.SALES, U.WAREHOUSE, U.ACCOUNTING},
     "delivery.read": {U.SALES, U.WAREHOUSE},     # برنامه‌ی ارسال روزانه

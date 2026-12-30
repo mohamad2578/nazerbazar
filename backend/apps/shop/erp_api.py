@@ -336,7 +336,7 @@ class SupplierViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, staff.perm_class("supplier.pay")])
     def pay(self, request, pk=None):
-        """پرداخت به تامین‌کننده (تسویه بدهی)؛ amount به ریال. فقط واحد مالی."""
+        """پرداخت به تامین‌کننده (تسویه بدهی)؛ amount به ریال. واحد خرید و واحد مالی."""
         store = featured_store(request)
         sup = self.get_object()
         d = request.data

@@ -38,7 +38,7 @@ export default function Purchases() {
         <Stat label="مجموع بدهی" value={moneyCompact(totalDebt)} tone={totalDebt ? "warn" : "ok"} icon={<Wallet className="size-4" />} />
       </div>
       <Segmented value={tab} onChange={setTab} options={[{ value: "invoices", label: "فاکتورهای خرید" }, { value: "suppliers", label: "تامین‌کنندگان و بدهی" }]} />
-      {tab === "invoices" ? <Invoices /> : <Suppliers canEdit={canBuy} canPay={inUnits(user, ["accounting"])} />}
+      {tab === "invoices" ? <Invoices /> : <Suppliers canEdit={canBuy} canPay={inUnits(user, ["accounting", "purchasing"])} />}
       {adding && <PurchaseForm suppliers={sup.data ?? []} onClose={() => setAdding(false)} />}
     </div>
   );

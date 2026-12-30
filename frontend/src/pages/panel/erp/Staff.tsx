@@ -12,7 +12,7 @@ type Member = { id: number; mobile: string; name: string; first_name: string; la
 type Resp = { me: { unit: string; is_head: boolean }; units: { unit: string; label: string }[]; results: Member[]; can_add: boolean };
 
 const ROLE_HELP: Record<string, string> = {
-  purchasing: "خرید از تامین‌کنندگان؛ ثبت قیمت خرید، تعداد، برند/شرکت، تاریخ خرید و انقضا. قیمت فروش نمی‌گذارد.",
+  purchasing: "خرید از تامین‌کنندگان؛ ثبت قیمت خرید، تعداد، برند/شرکت، تاریخ خرید و انقضا و تسویه فاکتورها با تامین‌کننده. قیمت فروش نمی‌گذارد.",
   warehouse: "مدیریت موجودی و قفسه، آماده‌سازی بسته‌ها و تحویل به پیک. قیمت‌ها را نمی‌بیند.",
   sales: "تایید سفارش‌های اینترنتی، تعیین قیمت فروش و قیمت مصرف‌کننده، مشتریان و کد تخفیف. قیمت خرید را نمی‌بیند.",
   accounting: "بررسی فاکتورها، گزارش سود و زیان، هزینه‌ها و تسویه با تامین‌کنندگان و پیک‌ها.",

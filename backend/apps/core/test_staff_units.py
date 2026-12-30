@@ -157,9 +157,11 @@ class StaffUnitTests(Base):
         # تاریخ انقضا قبل از تولید
         body["items"][0]["expiry_date"] = (today - timedelta(days=60)).isoformat()
         self.assertEqual(self.c(self.u["purchasing"]).post("/api/erp/purchases/", body, format="json").status_code, 400)
-        # پرداخت به تامین‌کننده فقط مالی
+        # پرداخت به تامین‌کننده و تسویه فاکتور: واحد خرید و مالی؛ انبار و فروش نه
         sup = body["supplier"]
-        self.assertEqual(self.c(self.u["purchasing"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["warehouse"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["sales"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 403)
+        self.assertEqual(self.c(self.u["purchasing"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 201)
         self.assertEqual(self.c(self.u["accounting"]).post(f"/api/erp/suppliers/{sup}/pay/", {"amount": 1000}, format="json").status_code, 201)
 
     def test_purchasing_sets_expiry_on_lines_and_stock(self):

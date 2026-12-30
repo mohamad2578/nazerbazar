@@ -259,7 +259,9 @@ def expiry(store, days=60, **_):
     rows = []
     for label, lst in (("منقضی‌شده", rep["expired"]), ("نزدیک به انقضا", rep["soon"])):
         for r in lst:
-            rows.append({"state": label, "name": r["name"], "shelf": r["shelf"], "qty": r["qty"], "expiry": r["expiry_date"], "left": r["days_left"],
+            # پنجرهٔ بزرگ یا «همه»: فقط تا ۶۰ روز را «نزدیک» می‌نامیم
+            state = "دارای تاریخ انقضا" if label == "نزدیک به انقضا" and r["days_left"] > 60 else label
+            rows.append({"state": state, "name": r["name"], "shelf": r["shelf"], "qty": r["qty"], "expiry": r["expiry_date"], "left": r["days_left"],
                          "batch": r["batch_no"], "brand": r["brand"], "value": r["qty"] * (r["unit_cost"] or 0)})
     cols = [col("state", "وضعیت"), col("name", "کالا"), col("shelf", "قفسه"), col("qty", "تعداد", "int", total=True), col("expiry", "تاریخ انقضا", "date"), col("left", "روز مانده", "int"),
             col("batch", "شماره بچ"), col("brand", "برند"), col("value", "ارزش (تومان)", "money", "cost", True)]

@@ -1229,6 +1229,12 @@ class StaffUnitTests(Base):
         self.assertEqual(get("?days=30"), [])
         rows = get("?days=180")
         self.assertEqual([(r["name"], r["left"]) for r in rows], [("ماست", 100)])
+        far = StockLot.objects.create(store=self.fs, product=p, qty=1, expiry_date=timezone.localdate() + timedelta(days=900))
+        self.assertEqual(len(get("?days=365")), 1)
+        every = get("?days=all")
+        self.assertEqual(sorted(r["left"] for r in every), [100, 900])           # «همه»: هر تاریخ ثبت‌شده
+        self.assertTrue(all(r["state"] == "دارای تاریخ انقضا" for r in every))
+        far.delete()
 
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000

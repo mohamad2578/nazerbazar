@@ -56,10 +56,14 @@ def report_detail(request, key):
     if rep not in allowed:
         raise PermissionDenied("این گزارش مربوط به واحد دیگری است.")
     start, end = erp_reports.parse_range(request.query_params)
-    try:
-        days = max(1, min(int(request.query_params.get("days", 60)), 365))
-    except ValueError:
-        days = 60
+    raw = request.query_params.get("days", "60")
+    if raw == "all":
+        days = 36500                # «همه»: همهٔ تاریخ‌های انقضای ثبت‌شده، هر قدر دور
+    else:
+        try:
+            days = max(1, min(int(raw), 365))
+        except ValueError:
+            days = 60
     data = report_center.run(rep, request.user, store, start, end, days)
     if request.query_params.get("download") == "csv":
         out = HttpResponse(content_type="text/csv; charset=utf-8")

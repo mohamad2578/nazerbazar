@@ -62,7 +62,7 @@ function ReportView({ rkey, onBack }: { rkey: string; onBack: () => void }) {
   const [to, setTo] = useState(iso(new Date()));
   // گزارش تاریخ انقضا بازهٔ تاریخ ندارد؛ پنجرهٔ «چند روز آینده» را کاربر تعیین می‌کند
   const windowed = rkey === "expiry";
-  const [days, setDays] = useState(60);
+  const [days, setDays] = useState<number | "all">(60);
   const q = useQuery({ queryKey: ["report", rkey, from, to, windowed ? days : 0], queryFn: () => api.get<Rep>(`/erp/report-center/${rkey}/`, windowed ? { from, to, days } : { from, to }) });
   const d = q.data;
   const exportCsv = async () => {
@@ -90,10 +90,10 @@ function ReportView({ rkey, onBack }: { rkey: string; onBack: () => void }) {
         </div>} />
       {windowed && (
         <Card className="space-y-2 p-3">
-          <div className="text-xs text-muted">کالاهایی که تا چند روز آینده منقضی می‌شوند (و منقضی‌شده‌ها)</div>
+          <div className="text-xs text-muted">کالاهایی که تا این مدت منقضی می‌شوند (و منقضی‌شده‌ها). «همه» همهٔ تاریخ‌های ثبت‌شده را نشان می‌دهد.</div>
           <div className="flex flex-wrap gap-1.5">
-            {[30, 60, 90, 180, 365].map((n) => <button key={n} type="button" onClick={() => setDays(n)}
-              className={cx("h-9 rounded-xl border px-3 text-sm", days === n ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface")}>{n === 365 ? "۱ سال" : `${num(n)} روز`}</button>)}
+            {([30, 60, 90, 180, 365, "all"] as const).map((n) => <button key={n} type="button" onClick={() => setDays(n)}
+              className={cx("h-9 rounded-xl border px-3 text-sm", days === n ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface")}>{n === "all" ? "همه" : n === 365 ? "۱ سال" : `${num(n)} روز`}</button>)}
           </div>
         </Card>
       )}

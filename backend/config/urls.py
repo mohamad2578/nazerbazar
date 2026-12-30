@@ -122,6 +122,8 @@ api = [
     path("erp/data/export/", data_api.export_all),
     path("erp/data/template/<str:kind>/", data_api.template),
     path("erp/data/import/<str:kind>/", data_api.import_file),
+    path("erp/report-builder/", report_api.builder_meta),
+    path("erp/report-builder/run/", report_api.builder_run),
     path("erp/report-center/", report_api.report_list),
     path("erp/report-center/<str:key>/", report_api.report_detail),
     path("erp/insights/export/<str:name>/", insights.export_insights),

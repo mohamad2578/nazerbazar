@@ -1,4 +1,5 @@
 """آزمون‌های واحدهای فروشگاه ویژه: مدیر، خرید، انبار، فروش، حسابداری؛ سه قیمت، سه سند و اعلان‌ها."""
+import json
 from datetime import timedelta
 
 from django.utils import timezone
@@ -1241,6 +1242,113 @@ class StaffUnitTests(Base):
         self.assertEqual(csv_all.content.decode("utf-8-sig").count("ماست"), 2)           # خروجی هم همهٔ تاریخ‌ها را دارد
         self.assertEqual(self.c(self.u["warehouse"]).get("/api/erp/report-center/expiry/?days=60&download=csv").content.decode("utf-8-sig").count("ماست"), 0)
         far.delete()
+
+    def test_report_builder_filters_groups_compares_and_respects_access(self):
+        from datetime import timedelta as td
+
+        from apps.shop.models import ShopProduct, StockGroup
+        from apps.shop.orders import Order, OrderItem
+
+        now = timezone.now()
+        meat = StockGroup.objects.create(store=self.fs, name="گوشت")
+        beef = ShopProduct.objects.create(store=self.fs, name="گوشت گوساله", unit="kg", price=1_000_000, stock=50, status="approved", stock_group=meat)
+        oil = ShopProduct.objects.create(store=self.fs, name="روغن", unit="piece", price=400_000, stock=50, status="approved")
+
+        def sale(prod, qty, price, cost, when, code):
+            o = Order.objects.create(code=code, store=self.fs, customer=self.buyer, customer_name="علی", customer_phone="09120000000",
+                                     status=Order.Status.DELIVERED, delivered_at=when, total=price * qty)
+            OrderItem.objects.create(order=o, product=prod, name=prod.name, price=price, cost_price=cost, quantity=qty)
+
+        sale(beef, 3, 1_000_000, 800_000, now - td(days=2), "B1")
+        sale(beef, 1, 1_000_000, 800_000, now - td(days=3), "B2")
+        sale(oil, 5, 400_000, 300_000, now - td(days=2), "B3")
+        sale(beef, 2, 900_000, 800_000, now - td(days=15), "B4")           # بازهٔ قبل
+        today = timezone.localdate()
+        base = {"source": "sales_items", "from": (today - td(days=10)).isoformat(), "to": today.isoformat()}
+        run = lambda who, spec: self.c(who).get("/api/erp/report-builder/run/", {"spec": json.dumps({**base, **spec})})
+        mgr = self.owner
+
+        # شرط: گروه انبار = گوشت و تعداد بیشتر از ۱ (مبلغ شرط به تومان: ۱۰۰٬۰۰۰ تومان = ۱٬۰۰۰٬۰۰۰ ریال)
+        r = run(mgr, {"columns": ["product", "qty", "line_total"], "filters": [{"field": "stock_group", "op": "eq", "value": "گوشت"},
+                                                                           {"field": "qty", "op": "gt", "value": 1}]})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([x["qty"] for x in r.data["rows"]], [3])
+        r = run(mgr, {"columns": ["product"], "filters": [{"field": "line_total", "op": "gte", "value": 100_000}]})   # ۱۰۰٬۰۰۰ تومان = ۱٬۰۰۰٬۰۰۰ ریال
+        self.assertEqual(len(r.data["rows"]), 3)
+        r = run(mgr, {"columns": ["product"], "filters": [{"field": "line_total", "op": "gte", "value": 150_000}]})   # فقط ۲ ردیف (۳ و ۲ میلیون ریال)
+        self.assertEqual(len(r.data["rows"]), 2)
+        # یا (any)
+        r = run(mgr, {"columns": ["product"], "match": "any", "filters": [{"field": "product", "op": "contains", "value": "روغن"}, {"field": "qty", "op": "eq", "value": 3}]})
+        self.assertEqual(len(r.data["rows"]), 2)
+        # گروه‌بندی به کالا با جمع مبلغ و مقایسه با بازهٔ قبل
+        r = run(mgr, {"group_by": [{"field": "product"}], "aggregates": [{"fn": "sum", "field": "line_total"}, {"fn": "sum", "field": "qty"}], "compare": "previous"})
+        self.assertEqual(r.status_code, 200, r.data)
+        by = {x["g0"]: x for x in r.data["rows"]}
+        self.assertEqual(by["گوشت گوساله"]["sum_line_total"], 4_000_000)
+        self.assertEqual(by["گوشت گوساله"]["prev_sum_line_total"], 1_800_000)
+        self.assertEqual(by["گوشت گوساله"]["chg_sum_line_total"], 122.2)
+        self.assertIsNone(by["روغن"]["chg_sum_line_total"])                                  # بازهٔ قبل فروشی نداشته
+        self.assertEqual(r.data["totals"]["sum_line_total"], 6_000_000)
+        # گروه‌بندی ماهانهٔ شمسی
+        r = run(mgr, {"group_by": [{"field": "date", "by": "month"}], "aggregates": [{"fn": "count"}]})
+        self.assertTrue(all("/" in x["g0"] for x in r.data["rows"]))
+        # CSV: مبلغ‌ها به تومان
+        c = self.c(mgr).get("/api/erp/report-builder/run/", {"spec": json.dumps({**base, "columns": ["product", "line_total"], "filters": [{"field": "order", "op": "eq", "value": "b3"}]}), "download": "csv"})
+        self.assertEqual(c.status_code, 200)
+        self.assertIn("200000", c.content.decode("utf-8-sig"))                              # ۵ × ۴۰۰٬۰۰۰ ریال = ۲٬۰۰۰٬۰۰۰ ریال = ۲۰۰٬۰۰۰ تومان
+        self.assertNotIn("2000000", c.content.decode("utf-8-sig"))
+        # دسترسی: انبار منبع فروش و مبلغ‌ها را نمی‌بیند؛ فروش ستون سود نمی‌بیند؛ فیلد ممنوع در شرط رد می‌شود
+        self.assertEqual(run(self.u["warehouse"], {}).status_code, 403)
+        self.assertEqual(run(self.u["sales"], {"columns": ["product", "profit"]}).data["columns"][-1]["key"], "product")
+        self.assertEqual(run(self.u["sales"], {"filters": [{"field": "profit", "op": "gt", "value": 1}]}).status_code, 400)
+        self.assertEqual(run(self.u["sales"], {"aggregates": [{"fn": "sum", "field": "cost"}]}).status_code, 400)
+        meta = self.c(self.u["warehouse"]).get("/api/erp/report-builder/").data
+        self.assertEqual({s["key"] for s in meta["sources"]}, {"stock", "movements", "orders"})
+        self.assertFalse([f for s in meta["sources"] for f in s["fields"] if f["sens"]])         # انبار هیچ مبلغی نمی‌بیند
+        # ورودی خراب
+        self.assertEqual(run(mgr, {"filters": [{"field": "qty", "op": "gt", "value": "abc"}]}).status_code, 400)
+        self.assertEqual(run(mgr, {"filters": [{"field": "nope", "op": "eq", "value": 1}]}).status_code, 400)
+        self.assertEqual(run(mgr, {"source": "stock", "compare": "previous", "aggregates": [{"fn": "count"}]}).status_code, 400)
+        self.assertEqual(self.c(mgr).get("/api/erp/report-builder/run/", {"spec": "{bad"}).status_code, 400)
+        # موجودی: وضعیت و گروه
+        r = run(mgr, {"source": "stock", "columns": ["product", "stock", "stock_group"], "filters": [{"field": "stock_group", "op": "eq", "value": "گوشت"}]})
+        self.assertEqual([x["product"] for x in r.data["rows"]], ["گوشت گوساله"])
+
+    def test_report_builder_more_sources_and_operators(self):
+        from apps.shop.orders import Order
+
+        now = timezone.now()
+        mk = lambda code, st, total: Order.objects.create(code=code, store=self.fs, customer=self.buyer, customer_name="علی", customer_phone="09120000000", status=st, total=total)
+        Order.objects.filter(pk=mk("O1", Order.Status.DELIVERED, 5_000_000).pk).update(delivered_at=now)
+        mk("O2", Order.Status.CANCELED, 2_000_000)
+        mk("O3", Order.Status.NEW, 1_000_000)
+        today = timezone.localdate()
+        base = {"from": (today - timedelta(days=5)).isoformat(), "to": today.isoformat()}
+        run = lambda who, spec: self.c(who).get("/api/erp/report-builder/run/", {"spec": json.dumps({**base, **spec})})
+        # سفارش‌ها: همه وضعیت‌ها؛ شرط «یکی از» و «خالی»
+        r = run(self.owner, {"source": "orders", "columns": ["code", "status"], "filters": [{"field": "code", "op": "in", "value": "o1، O3"}]})
+        self.assertEqual(sorted(x["code"] for x in r.data["rows"]), ["O1", "O3"])
+        r = run(self.owner, {"source": "orders", "columns": ["code"], "filters": [{"field": "delivered", "op": "empty"}]})
+        self.assertEqual(sorted(x["code"] for x in r.data["rows"]), ["O2", "O3"])
+        r = run(self.owner, {"source": "orders", "group_by": [{"field": "status"}], "aggregates": [{"fn": "sum", "field": "total"}, {"fn": "distinct", "field": "customer"}]})
+        by = {x["g0"]: x for x in r.data["rows"]}
+        self.assertEqual(by["لغو شد"]["sum_total"], 2_000_000)
+        self.assertEqual(by["تحویل شد"]["distinct_customer"], 1)
+        # مشتریان فقط برای فروش (و مدیر)؛ هزینه‌ها فقط مالی؛ انبار سفارش‌ها را بدون مبلغ می‌بیند
+        keys = lambda who: {s["key"] for s in self.c(who).get("/api/erp/report-builder/").data["sources"]}
+        self.assertIn("customers", keys(self.u["sales"]))
+        self.assertNotIn("customers", keys(self.u["accounting"]))
+        self.assertIn("expenses", keys(self.u["accounting"]))
+        self.assertNotIn("expenses", keys(self.u["purchasing"]))
+        self.assertTrue({"purchase_invoices", "supplier_payments"} <= keys(self.u["purchasing"]))
+        wh = self.c(self.u["warehouse"]).get("/api/erp/report-builder/").data["sources"]
+        orders_fields = {f["key"] for s in wh if s["key"] == "orders" for f in s["fields"]}
+        self.assertIn("code", orders_fields)
+        self.assertNotIn("total", orders_fields)
+        for src in ("customers", "purchase_invoices", "supplier_payments", "expenses", "orders"):
+            self.assertEqual(run(self.owner, {"source": src}).status_code, 200, src)
+        # شرط نامعتبر برای نوع ستون
+        self.assertEqual(run(self.owner, {"source": "orders", "filters": [{"field": "total", "op": "contains", "value": "1"}]}).status_code, 400)
 
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BarChart3, Download, FileText, Printer } from "lucide-react";
+import { ArrowRight, BarChart3, Download, FileText, Printer, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import DateInput from "../../../components/JalaliDate";
 import { Button, Card, cx, Empty, ErrorBox, Loading, PageHeader, useToast } from "../../../components/ui";
 import { api, download } from "../../../lib/api";
@@ -35,7 +35,7 @@ export default function ReportCenter() {
   if (key) return <ReportView rkey={key} onBack={() => setSp({})} />;
   return (
     <div className="space-y-5">
-      <PageHeader title="گزارش‌ها" subtitle="هر گزارش را باز کنید، بازه‌ی تاریخ را انتخاب کنید و جدول را ببینید، چاپ کنید یا به اکسل ببرید." />
+      <PageHeader title="گزارش‌ها" subtitle="هر گزارش را باز کنید، بازه‌ی تاریخ را انتخاب کنید و جدول را ببینید، چاپ کنید یا به اکسل ببرید." actions={<Link to="/panel/erp/report-builder" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-medium text-brand-ink"><SlidersHorizontal className="size-4" /> گزارش‌ساز (گزارش دلخواه)</Link>} />
       {list.isLoading ? <Loading /> : list.error ? <ErrorBox error={list.error} /> : !list.data?.groups.length ? <Card><Empty title="گزارشی برای شما تعریف نشده" icon={<BarChart3 className="size-7" />} /></Card> : (
         list.data.groups.map((g) => (
           <section key={g.title}>

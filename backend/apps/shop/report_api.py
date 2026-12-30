@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .data_exchange import _t
-from . import erp_reports, report_center, staff
+from . import erp_reports, report_builder, report_center, staff
 from .erp_api import _SafeWriter
 
 PREVIEW_ROWS = 500
@@ -46,6 +46,45 @@ def _cell(v, typ):
     return v
 
 
+def _csv(data, filename):
+    out = HttpResponse(content_type="text/csv; charset=utf-8")
+    out["Content-Disposition"] = f'attachment; filename="{filename}"'
+    out.write("﻿")
+    w = _SafeWriter(csv.writer(out))
+    w.writerow([c["label"] for c in data["columns"]])
+    for r in data["rows"]:
+        w.writerow([_cell(r.get(c["key"]), c["type"]) for c in data["columns"]])
+    if data["totals"]:
+        w.writerow(["جمع"] + [_cell(data["totals"].get(c["key"]), c["type"]) for c in data["columns"][1:]])
+    return out
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def builder_meta(request):
+    """منبع‌ها و فیلدهای مجاز گزارش‌ساز برای این کاربر، همراه با عملگرهای شرط."""
+    store = staff.active_store(request.user)
+    sources = report_builder.available(request.user, store)
+    if not sources:
+        raise PermissionDenied("گزارش‌ساز فقط برای مدیر فروشگاه و سرپرست هر واحد است.")
+    return Response({"sources": sources, "ops": {k: [{"key": a, "label": b} for a, b in v] for k, v in report_builder.OPS.items()},
+                     "aggs": [{"key": k, "label": v} for k, v in report_builder.AGGS.items()]})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def builder_run(request):
+    """اجرای گزارش دلخواه؛ spec به‌صورت JSON در query. با download=csv فایل اکسل می‌دهد."""
+    store = staff.active_store(request.user)
+    data = report_builder.run(request.query_params.get("spec") or "{}", request.user, store)
+    if request.query_params.get("download") == "csv":
+        return _csv(data, f"custom-report-{timezone.localdate()}.csv")
+    data["count"] = len(data["rows"])
+    data["truncated"] = data["count"] > PREVIEW_ROWS
+    data["rows"] = data["rows"][:PREVIEW_ROWS]
+    return Response(data)
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def report_detail(request, key):
@@ -66,16 +105,7 @@ def report_detail(request, key):
             days = 60
     data = report_center.run(rep, request.user, store, start, end, days)
     if request.query_params.get("download") == "csv":
-        out = HttpResponse(content_type="text/csv; charset=utf-8")
-        out["Content-Disposition"] = f'attachment; filename="{key}-{start}-{end}.csv"'
-        out.write("﻿")
-        w = _SafeWriter(csv.writer(out))
-        w.writerow([c["label"] for c in data["columns"]])
-        for r in data["rows"]:
-            w.writerow([_cell(r[c["key"]], c["type"]) for c in data["columns"]])
-        if data["totals"]:
-            w.writerow(["جمع"] + [_cell(data["totals"].get(c["key"]), c["type"]) for c in data["columns"][1:]])
-        return out
+        return _csv(data, f"{key}-{start}-{end}.csv")
     data["count"] = len(data["rows"])
     data["truncated"] = data["count"] > PREVIEW_ROWS
     data["rows"] = data["rows"][:PREVIEW_ROWS]

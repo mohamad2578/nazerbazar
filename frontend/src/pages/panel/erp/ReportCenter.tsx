@@ -60,10 +60,13 @@ function ReportView({ rkey, onBack }: { rkey: string; onBack: () => void }) {
   const toast = useToast();
   const [from, setFrom] = useState(ago(29));
   const [to, setTo] = useState(iso(new Date()));
-  const q = useQuery({ queryKey: ["report", rkey, from, to], queryFn: () => api.get<Rep>(`/erp/report-center/${rkey}/`, { from, to }) });
+  // گزارش تاریخ انقضا بازهٔ تاریخ ندارد؛ پنجرهٔ «چند روز آینده» را کاربر تعیین می‌کند
+  const windowed = rkey === "expiry";
+  const [days, setDays] = useState(60);
+  const q = useQuery({ queryKey: ["report", rkey, from, to, windowed ? days : 0], queryFn: () => api.get<Rep>(`/erp/report-center/${rkey}/`, windowed ? { from, to, days } : { from, to }) });
   const d = q.data;
   const exportCsv = async () => {
-    try { await download(`/erp/report-center/${rkey}/?from=${from}&to=${to}&download=csv`, `${rkey}-${from}-${to}.csv`); }
+    try { await download(`/erp/report-center/${rkey}/?from=${from}&to=${to}${windowed ? `&days=${days}` : ""}&download=csv`, `${rkey}-${from}-${to}.csv`); }
     catch (e) { toast((e as Error).message || "دریافت فایل انجام نشد", "danger"); }
   };
   const doPrint = () => {
@@ -85,6 +88,15 @@ function ReportView({ rkey, onBack }: { rkey: string; onBack: () => void }) {
           <Button size="sm" variant="secondary" icon={<Printer className="size-4" />} disabled={!d} onClick={doPrint}>چاپ</Button>
           <Button size="sm" icon={<Download className="size-4" />} disabled={!d} onClick={exportCsv}>خروجی اکسل</Button>
         </div>} />
+      {windowed && (
+        <Card className="space-y-2 p-3">
+          <div className="text-xs text-muted">کالاهایی که تا چند روز آینده منقضی می‌شوند (و منقضی‌شده‌ها)</div>
+          <div className="flex flex-wrap gap-1.5">
+            {[30, 60, 90, 180, 365].map((n) => <button key={n} type="button" onClick={() => setDays(n)}
+              className={cx("h-9 rounded-xl border px-3 text-sm", days === n ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface")}>{n === 365 ? "۱ سال" : `${num(n)} روز`}</button>)}
+          </div>
+        </Card>
+      )}
       {(d?.ranged ?? true) && (
         <Card className="space-y-3 p-3">
           <div className="flex flex-wrap gap-1.5">
@@ -98,7 +110,7 @@ function ReportView({ rkey, onBack }: { rkey: string; onBack: () => void }) {
         </Card>
       )}
       {q.isLoading ? <Loading /> : q.error ? <ErrorBox error={q.error} /> : !d || !d.rows.length ? (
-        <Card><Empty title="برای این بازه داده‌ای نیست" icon={<BarChart3 className="size-7" />}>بازه‌ی تاریخ را بیشتر کنید.</Empty></Card>
+        <Card><Empty title={windowed ? "کالایی در این پنجره منقضی نمی‌شود" : "برای این بازه داده‌ای نیست"} icon={<BarChart3 className="size-7" />}>{windowed ? "پنجرهٔ روزها را بیشتر کنید. فقط کالاهای دارای موجودی و تاریخ انقضای ثبت‌شده (در فاکتور خرید یا ثبت دستی) در این گزارش می‌آیند." : "بازه‌ی تاریخ را بیشتر کنید."}</Empty></Card>
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">

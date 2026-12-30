@@ -1214,6 +1214,22 @@ class StaffUnitTests(Base):
         inv = {x["name"] for x in self.c(self.u["sales"]).get("/api/erp/inventory/").data["results"]}
         self.assertTrue({"مرغ ۲ کیلویی", "برنج ۱۰ کیلویی"} <= inv)
 
+    def test_expiry_report_window_is_selectable(self):
+        """گزارش انقضا پنجرهٔ روزها را از ?days می‌گیرد؛ تاریخ دورتر از پنجره نمی‌آید و با بزرگ‌کردن پنجره می‌آید."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.shop.models import ShopProduct, StockLot
+
+        p = ShopProduct.objects.create(store=self.fs, name="ماست", unit="piece", price=1_000_000, stock=5, status="approved")
+        StockLot.objects.create(store=self.fs, product=p, qty=5, expiry_date=timezone.localdate() + timedelta(days=100))
+        get = lambda q="": self.c(self.u["warehouse"]).get(f"/api/erp/report-center/expiry/{q}").data["rows"]
+        self.assertEqual(get(), [])
+        self.assertEqual(get("?days=30"), [])
+        rows = get("?days=180")
+        self.assertEqual([(r["name"], r["left"]) for r in rows], [("ماست", 100)])
+
     def test_stock_report_has_consumer_price(self):
         self.rice.price, self.rice.old_price = 3_200_000, 3_670_000
         self.rice.save()

@@ -71,6 +71,7 @@ export default function Home() {
       </section>
 
       {!searching && <FeaturedStrip />}
+      {!searching && <PromoButton />}
 
       {!searching && (
         <nav aria-label="دسترسی سریع" className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">
@@ -155,7 +156,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
   );
 }
 
-/** بنر «طرح ویژه تخفیف»؛ به صفحه فروشگاه ویژه می‌رود و اگر فروشگاه ویژه‌ای فعال نباشد نمایش داده نمی‌شود. */
+/** بنر «طرح ویژه تخفیف» زیر نوار تازه‌ترین کالاها؛ به صفحه فروشگاه ویژه می‌رود و اگر فروشگاه ویژه‌ای فعال نباشد نمایش داده نمی‌شود. */
 function PromoButton() {
   const q = useQuery({
     queryKey: ["featured-store"],
@@ -171,8 +172,8 @@ function PromoButton() {
       <span className="absolute inset-y-0 right-0 w-1.5 bg-accent" aria-hidden />
       <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-accent text-accent-ink"><Flame className="size-6" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-base font-extrabold text-accent-ink sm:text-lg">فروشگاه ویژه ناظر ۷۲۴</span>
-        <span className="block truncate text-xs text-warn sm:text-sm">قیمت ویژه اقلام اساسی؛ پیک تا درب منزل می‌آورد</span>
+        <span className="block text-base font-extrabold text-accent-ink sm:text-lg">طرح ویژه تخفیف</span>
+        <span className="block truncate text-xs text-warn sm:text-sm">اقلام اساسی با قیمت ویژه و ارسال با پیک</span>
       </span>
       <span className="hidden h-10 shrink-0 items-center gap-1 rounded-lg bg-accent-ink px-4 text-sm font-medium text-accent-soft transition-transform group-hover:-translate-x-0.5 sm:inline-flex">
         ورود به فروشگاه <ChevronLeft className="size-4" />
@@ -224,7 +225,7 @@ function FeaturedStrip() {
   };
   if (store.isLoading || (id && q.isLoading)) return <div className="skeleton -mx-4 h-56 sm:mx-0 sm:h-72 sm:rounded-2xl" aria-hidden />;
   if (!id) return null;
-  if (!q.data) return <PromoButton />;
+  if (!q.data) return null;
   const seen = new Set<string>();
   const groups = new Map<string, number>();
   q.data.forEach((p) => { if (p.variant_group) groups.set(p.variant_group, (groups.get(p.variant_group) ?? 0) + 1); });
@@ -233,7 +234,7 @@ function FeaturedStrip() {
     if (p.variant_group) { if (seen.has(p.variant_group)) return false; seen.add(p.variant_group); }
     return true;
   }).slice(0, 12);
-  if (!items.length) return <PromoButton />;
+  if (!items.length) return null;
   const to = `/s/${id}/shop`;
   return (
     <section aria-label="تازه‌ترین کالاهای فروشگاه ویژه" className="-mx-4 overflow-hidden bg-brand sm:mx-0 sm:rounded-2xl">

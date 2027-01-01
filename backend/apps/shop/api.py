@@ -26,6 +26,7 @@ from apps.orgs.models import Store, stores_in_county
 from . import inventory
 from .commerce import ShopBundle, ShopBundleItem
 from .models import ShopCategory, ShopProduct
+from .orders import Order, OrderItem
 
 # کارشناسانی که نرخ سایر کالاها (کالاهای غیراساسی) را تایید می‌کنند
 SHOP_REVIEWER_ROLES = (Role.SAMT, Role.ADMIN)
@@ -71,6 +72,7 @@ class ShopProductSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     union_name = serializers.CharField(source="store.union.name", read_only=True, default="")
     sold_out = serializers.BooleanField(read_only=True)
+    my_bought = serializers.SerializerMethodField()
     max_qty = serializers.SerializerMethodField()
     base_product_name = serializers.CharField(source="base_product.name", read_only=True, default="")
 
@@ -82,14 +84,33 @@ class ShopProductSerializer(serializers.ModelSerializer):
             "is_available", "is_active", "order", "created_at",
             "status", "status_display", "reviewed_at", "review_note", "is_special",
             "stock", "per_user_limit", "sold_out", "max_qty", "sku", "min_stock", "shelf", "cost_price", "price_per_kg", "weight_kg",
-            "variant_group", "variant_label", "base_product", "base_qty", "base_product_name", "needs_request",
+            "variant_group", "variant_label", "base_product", "base_qty", "base_product_name", "needs_request", "my_bought",
         ]
         # قیمت تمام‌شده فقط از فاکتور خرید به‌روز می‌شود
         read_only_fields = ["store", "status", "reviewed_at", "review_note", "cost_price"]
 
+    def _bought(self, obj) -> int:
+        """تعدادی که همین کاربر پیش‌تر از این کالا خریده (سفارش‌های غیرلغوشده)؛ فقط برای کالای دارای سقف و یک‌بار به ازای هر درخواست."""
+        if obj.per_user_limit is None:
+            return 0
+        ctx = self.context
+        if "_bought_by_me" not in ctx:
+            from django.db.models import Sum
+
+            user = getattr(ctx.get("request"), "user", None)
+            ctx["_bought_by_me"] = dict(
+                OrderItem.objects.filter(order__customer=user).exclude(order__status=Order.Status.CANCELED)
+                .values_list("product").annotate(n=Sum("quantity"))
+            ) if user and user.is_authenticated else {}
+        return int(ctx["_bought_by_me"].get(obj.pk) or 0)
+
+    def get_my_bought(self, obj):
+        return self._bought(obj)
+
     def get_max_qty(self, obj):
-        """بیشترین تعدادی که مشتری می‌تواند در سبد بگذارد: کمینهٔ موجودی قابل فروش و سقف هر کاربر (None = بدون سقف)."""
-        caps = [c for c in (obj.available_units, obj.per_user_limit) if c is not None]
+        """بیشترین تعدادی که مشتری می‌تواند در سبد بگذارد: کمینهٔ موجودی قابل فروش و سهمیهٔ باقی‌ماندهٔ او از سقف خرید (None = بدون سقف)."""
+        left = None if obj.per_user_limit is None else max(0, obj.per_user_limit - self._bought(obj))
+        caps = [c for c in (obj.available_units, left) if c is not None]
         return max(0, min(caps)) if caps else None
 
     def to_representation(self, instance):

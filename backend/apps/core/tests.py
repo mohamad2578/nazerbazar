@@ -1482,6 +1482,33 @@ class FeaturedShopTests(Base):
         self.assertEqual(self.rice.stock, 10 - 3)            # سفارش لغوشده موجودی را برگرداند
         self.assertEqual(self.order(items=[{"product": self.rice.pk, "quantity": 3}]).status_code, 201)
 
+    def test_per_user_limit_edge_cases(self):
+        """سقف خرید: یک سفارش با چند ردیف از یک کالا، سهم داخل بسته، سفارش‌های قبلی و لغو؛ سقف هر کاربر جدا حساب می‌شود."""
+        self.rice.per_user_limit = 3
+        self.rice.save(update_fields=["per_user_limit"])
+        # دو ردیف جدا از یک کالا در یک سفارش با هم شمرده می‌شوند (۲ + ۲ = ۴ > ۳)
+        r = self.order(items=[{"product": self.rice.pk, "quantity": 2}, {"product": self.rice.pk, "quantity": 2}])
+        self.assertEqual(r.status_code, 400, r.data)
+        # سقف برای کالای درون بستهٔ پیشنهادی هم اعمال می‌شود
+        c = self.client_for(self.owner)
+        b = c.post("/api/shop-bundles/", {"title": "بسته", "price": 1_300_000,
+                                          "items": [{"product": self.rice.pk, "quantity": 2}, {"product": self.oil.pk, "quantity": 1}]}, format="json")
+        self.assertEqual(b.status_code, 201, b.data)
+        self.assertEqual(self.order(items=[], bundles=[{"bundle": b.data["id"], "quantity": 2}]).status_code, 400)       # ۴ کیسه > ۳
+        self.assertEqual(self.order(items=[], bundles=[{"bundle": b.data["id"], "quantity": 1}]).status_code, 201)       # ۲ کیسه
+        # سهمیهٔ باقی‌مانده ۱ است: ۲ عدد رد، ۱ عدد قبول، بعدش سهمیه تمام است
+        self.assertEqual(self.order(items=[{"product": self.rice.pk, "quantity": 2}]).status_code, 400)
+        self.assertEqual(self.order(items=[{"product": self.rice.pk, "quantity": 1}]).status_code, 201)
+        self.assertEqual(self.order(items=[{"product": self.rice.pk, "quantity": 1}]).status_code, 400)
+        # سقف قابل‌نمایش به مشتری، سهمیهٔ باقی‌مانده است (نه کل سقف)؛ بدون ورود، کل سقف
+        mine = {x["id"]: x for x in self.client_for(self.buyer).get(f"/api/public/stores/{self.fstore.pk}/shop/").data}[self.rice.pk]
+        self.assertEqual((mine["my_bought"], mine["max_qty"]), (3, 0))
+        anon = {x["id"]: x for x in APIClient().get(f"/api/public/stores/{self.fstore.pk}/shop/").data}[self.rice.pk]
+        self.assertEqual((anon["my_bought"], anon["max_qty"]), (0, 3))
+        # کاربر دیگر سهمیهٔ خودش را دارد
+        other = User.objects.create_user("09126660002")
+        self.assertEqual(self.order(user=other, items=[{"product": self.rice.pk, "quantity": 3}]).status_code, 201)
+
     def test_bundle_pricing_savings_and_stock(self):
         c = self.client_for(self.owner)
         r = c.post("/api/shop-bundles/", {"title": "بسته", "price": 1_300_000,

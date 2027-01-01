@@ -11,7 +11,7 @@ import { num, toman } from "../../lib/format";
 export type Product = {
   id: number; name: string; description: string; image: string | null; price: number; old_price: number | null;
   discount_percent: number | null; unit_display: string; brand: string; is_available: boolean; sold_out: boolean;
-  per_user_limit: number | null; max_qty?: number | null; needs_request?: boolean; price_per_kg?: number | null; weight_kg?: string | null;
+  per_user_limit: number | null; max_qty?: number | null; needs_request?: boolean; my_bought?: number; price_per_kg?: number | null; weight_kg?: string | null;
   variant_group?: string; variant_label?: string; category?: number | null; category_name?: string;
 };
 type Bundle = {
@@ -338,9 +338,13 @@ export const capWith = (p: Pick<Product, "max_qty" | "per_user_limit">, approved
   const c = capOf(p);
   return approved == null ? c : c == null ? approved : Math.min(c, approved);
 };
-export const capNote = (p: Pick<Product, "max_qty" | "per_user_limit">): string => {
+export const capNote = (p: Pick<Product, "max_qty" | "per_user_limit"> & { my_bought?: number }): string => {
   const cap = capOf(p);
   if (cap == null) return "";
+  if (p.per_user_limit != null && (p.my_bought ?? 0) > 0) {        // مشتری پیش‌تر از همین کالا خریده؛ سهمیهٔ باقی‌مانده را نشان بده
+    const left = Math.max(0, p.per_user_limit - (p.my_bought ?? 0));
+    return left > 0 ? `سقف ${num(p.per_user_limit)} عدد؛ شما ${num(p.my_bought ?? 0)} عدد خریده‌اید و ${num(left)} عدد دیگر می‌توانید بخرید` : `سقف خرید (${num(p.per_user_limit)} عدد) برای شما تکمیل شده است`;
+  }
   // موجودی انبار به مشتری نشان داده نمی‌شود؛ فقط سقف هر نفر. (اگر موجودی سقف را تعیین کند، دکمهٔ «+» بی‌صدا قفل می‌شود.)
   return p.per_user_limit != null && cap === p.per_user_limit ? `حداکثر ${num(cap)} عدد برای هر نفر` : "";
 };

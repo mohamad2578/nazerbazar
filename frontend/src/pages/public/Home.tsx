@@ -185,8 +185,11 @@ function PromoButton() {
 
 type StripProduct = {
   id: number; name: string; image: string | null; price: number; old_price: number | null; discount_percent: number | null;
-  is_available: boolean; sold_out: boolean; variant_group?: string; weight_kg?: string | null;
+  is_available: boolean; sold_out: boolean; variant_group?: string; variant_label?: string; weight_kg?: string | null;
 };
+// همان منطق صفحهٔ فروشگاه ویژه: نام کالای چندوزنی بدون برچسب وزن، و قیمت هر کیلو (کمترین بین وزن‌ها)
+const stripKg = (p: StripProduct) => Number(p.weight_kg) || parseFloat((p.variant_label ?? "").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace("٫", ".")) || 0;
+const stripBase = (p: StripProduct) => (p.variant_label && p.name.endsWith(p.variant_label) ? p.name.slice(0, -p.variant_label.length).trim() : p.name);
 
 /** نوار «تازه‌ترین کالاهای فروشگاه ویژه»؛ هر گروه چندوزنی یک کارت است و قیمت از کمترین وزن شروع می‌شود. */
 function FeaturedStrip() {
@@ -259,6 +262,8 @@ function FeaturedStrip() {
               // کالای چندوزنی: بیشترین تخفیف بین وزن‌ها با «تا» نشان داده می‌شود
               const pct = multi ? Math.max(0, ...live.map((x) => x.discount_percent ?? 0)) : (p.discount_percent ?? 0);
               const min = multi ? Math.min(...live.map((x) => x.price)) : p.price;
+              const perKgs = multi ? live.map((x) => (stripKg(x) > 0 ? Math.round(x.price / stripKg(x)) : 0)).filter((x) => x > 0) : [];
+              const perKg = perKgs.length ? Math.min(...perKgs) : 0;
               return (
                 <li key={p.id} className="w-36 shrink-0 snap-start sm:w-44">
                   <Link to={`/s/${id}/shop/p/${p.id}`} className="relative flex h-full flex-col overflow-hidden rounded-xl bg-surface transition-[box-shadow,transform] duration-150 hover:shadow-lg active:scale-[0.98]">
@@ -266,12 +271,13 @@ function FeaturedStrip() {
                       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="absolute inset-0 size-full object-contain p-2" /> : <Flame className="size-8 text-muted/40" />}
                     </span>
                     <span className="flex flex-1 flex-col gap-1 p-2 sm:gap-1.5 sm:p-2.5">
-                      <span className="line-clamp-2 min-h-9 text-xs font-bold leading-[18px] sm:min-h-10 sm:text-[13px] sm:leading-5">{p.name}</span>
+                      <span className="line-clamp-2 min-h-9 text-xs font-bold leading-[18px] sm:min-h-10 sm:text-[13px] sm:leading-5">{multi ? stripBase(p) : p.name}</span>
                       <span className="mt-auto flex items-center justify-between gap-1">
                         {pct > 0 ? <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-extrabold text-white">{multi ? "تا " : ""}{num(pct)}٪</span> : <span />}
                         {pct > 0 && !multi && p.old_price ? <span className="text-xs text-muted line-through tabular">{toman(p.old_price, false)}</span> : null}
                       </span>
-                      <span className="text-sm font-extrabold tabular text-brand">{multi ? "از " : ""}{toman(min)}</span>
+                      {multi && perKg > 0 && <span className="-mb-1 text-[11px] text-muted">قیمت هر کیلو</span>}
+                      <span className="text-sm font-extrabold tabular text-brand">{multi && perKg === 0 ? "از " : ""}{toman(multi && perKg > 0 ? perKg : min)}</span>
                     </span>
                   </Link>
                 </li>

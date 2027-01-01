@@ -17,6 +17,27 @@ type Slide = {
 };
 
 // عنوان خالی یا فقط نقطه یعنی متن روی خود تصویر بنر است؛ پس روی آن متن و سایه نمی‌گذاریم
+// بنر «ناظر ۷۲۴» متن و دکمه‌اش روی خود تصویر چاپ شده؛ افکت‌ها با درصد روی جای لوگو، دکمه و چیپ‌ها می‌نشینند.
+// فقط برای تصویرِ بی‌متن با لینک و نسبت تقریبی ۲٫۱ فعال می‌شود تا روی بنرهای دیگر جابه‌جا نیفتد.
+const fxFits = (s: Slide, r: number) => !hasText(s) && !!s.link_url && r > 2.0 && r < 2.2;
+const CHIPS: [number, number][] = [[5.3, 10.3], [16.6, 10], [27.5, 10], [38.5, 10.3]];
+
+function BannerFx() {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[22]" aria-hidden>
+      <div className="bfx-halo absolute" style={{ left: "3%", top: "20%", width: "32%", height: "70%" }} />
+      <div className="bfx-shine absolute rounded-full" style={{ left: "5.6%", top: "24.7%", width: "27.8%", height: "60.3%" }} />
+      <div className="absolute" style={{ left: "63.5%", top: "65%", width: "30.6%", height: "12.2%" }}>
+        <div className="bfx-ring absolute inset-0 rounded-full" />
+        <div className="bfx-pulse bfx-shine absolute inset-0 rounded-full" />
+      </div>
+      {CHIPS.map(([l, w], i) => (
+        <div key={i} className="bfx-chip absolute rounded-full" style={{ left: `${l}%`, top: "88.8%", width: `${w}%`, height: "5.7%", animationDelay: `${(3 - i) * 0.35}s` }} />
+      ))}
+    </div>
+  );
+}
+
 const hasText = (s: Slide) => s.title.replace(/[\s.\-_]/g, "").length > 0 || !!s.subtitle.trim();
 
 /** اسلایدشوی تبلیغاتی/اطلاع‌رسانی صفحه اصلی؛ داده از /api/public/slides/ (مدیریت از پنل مدیر کل). */
@@ -29,6 +50,7 @@ export default function HeroSlider() {
   const total = slides.length;
   // قاب اسلایدر هم‌نسبت با تصویر اولین اسلاید می‌شود (بین ۱.۶ تا ۳.۲) تا تصویر کامل و بدون حاشیه پر شود
   const [ratio, setRatio] = useState(2.2);
+  const [fxIds, setFxIds] = useState<number[]>([]);
 
   const next = () => setIndex((i) => (i + 1) % total);
   const prev = () => setIndex((i) => (i - 1 + total) % total);
@@ -75,8 +97,9 @@ export default function HeroSlider() {
           <div key={slide.id} className={cx("absolute inset-0 transition-opacity duration-700", i === index ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0")} aria-hidden={i !== index} inert={i !== index}>
             {/* هر نسبت/اندازه‌ای از تصویر کامل و بدون کشیدگی دیده می‌شود؛ فضای خالی با نسخهٔ محوشدهٔ خود تصویر پر می‌شود */}
             <img src={slide.image} alt="" aria-hidden loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-80 blur-2xl" onError={(e) => (e.currentTarget.style.display = "none")} />
-            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onLoad={(e) => { if (i === 0 && e.currentTarget.naturalHeight) setRatio(Math.min(3.2, Math.max(1.6, e.currentTarget.naturalWidth / e.currentTarget.naturalHeight))); }} onError={(e) => (e.currentTarget.style.display = "none")} />
+            <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onLoad={(e) => { const nh = e.currentTarget.naturalHeight; if (!nh) return; const r = e.currentTarget.naturalWidth / nh; if (i === 0) setRatio(Math.min(3.2, Math.max(1.6, r))); if (fxFits(slide, r)) setFxIds((a) => (a.includes(slide.id) ? a : [...a, slide.id])); }} onError={(e) => (e.currentTarget.style.display = "none")} />
             {hasText(slide) && <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />}
+            {i === index && fxIds.includes(slide.id) && Math.abs(ratio - 2.1) < 0.12 && <BannerFx />}
             {slide.link_url && (/^https?:\/\//.test(slide.link_url) ? (
               <a href={slide.link_url} aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
             ) : (

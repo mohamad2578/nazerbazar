@@ -26,6 +26,7 @@ function BannerFx() {
   return (
     <div className="pointer-events-none absolute inset-0 z-[22]" aria-hidden>
       <div className="bfx-halo absolute" style={{ left: "3%", top: "20%", width: "32%", height: "70%" }} />
+      <div className="bfx-orbit absolute rounded-full" style={{ left: "19.5%", top: "54.85%", width: "28.6%", aspectRatio: "1" }} />
       <div className="bfx-shine absolute rounded-full" style={{ left: "5.6%", top: "24.7%", width: "27.8%", height: "60.3%" }} />
       <div className="absolute" style={{ left: "63.5%", top: "65%", width: "30.6%", height: "12.2%" }}>
         <div className="bfx-ring absolute inset-0 rounded-full" />

@@ -18,17 +18,17 @@ type Slide = {
 
 // عنوان خالی یا فقط نقطه یعنی متن روی خود تصویر بنر است؛ پس روی آن متن و سایه نمی‌گذاریم
 // بنر «ناظر ۷۲۴» متن و دکمه‌اش روی خود تصویر چاپ شده؛ افکت‌ها با درصد روی جای لوگو، دکمه و چیپ‌ها می‌نشینند.
-// فقط برای تصویرِ بی‌متن با لینک و نسبت تقریبی ۲٫۱ فعال می‌شود تا روی بنرهای دیگر جابه‌جا نیفتد.
-const fxFits = (s: Slide, r: number) => !hasText(s) && !!s.link_url && r > 2.0 && r < 2.2;
+// فقط برای تصویرِ بی‌متن با لینک و نسبت تقریبی ۱٫۷۸ (۱۶:۹) فعال می‌شود تا روی بنرهای دیگر جابه‌جا نیفتد.
+const fxFits = (s: Slide, r: number) => !hasText(s) && !!s.link_url && r > 1.7 && r < 1.85;
 const CHIPS: [number, number][] = [[5.3, 10.3], [16.6, 10], [27.5, 10], [38.5, 10.3]];
 
 function BannerFx() {
   return (
     <div className="pointer-events-none absolute inset-0 z-[22]" aria-hidden>
-      <div className="bfx-orbit absolute rounded-full" style={{ left: "19.5%", top: "54.85%", width: "28.6%", aspectRatio: "1" }} />
-      <div className="bfx-shine absolute rounded-full" style={{ left: "63.5%", top: "65%", width: "30.6%", height: "12.2%" }} />
+      <div className="bfx-orbit absolute rounded-full" style={{ left: "19.5%", top: "46.7%", width: "28.3%", aspectRatio: "1" }} />
+      <div className="bfx-shine absolute rounded-full" style={{ left: "63.6%", top: "54.8%", width: "30.5%", height: "10.6%" }} />
       {CHIPS.map(([l, w], i) => (
-        <div key={i} className="bfx-chip absolute rounded-full" style={{ left: `${l}%`, top: "88.8%", width: `${w}%`, height: "5.7%", animationDelay: `${(3 - i) * 0.25}s` }} />
+        <div key={i} className="bfx-chip absolute rounded-full" style={{ left: `${l}%`, top: "75%", width: `${w}%`, height: "5%", animationDelay: `${(3 - i) * 0.25}s` }} />
       ))}
     </div>
   );
@@ -95,7 +95,7 @@ export default function HeroSlider() {
             <img src={slide.image} alt="" aria-hidden loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding="async" className="absolute inset-0 size-full scale-110 object-cover opacity-80 blur-2xl" onError={(e) => (e.currentTarget.style.display = "none")} />
             <img src={slide.image} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : "low"} decoding={i === 0 ? "sync" : "async"} className="relative size-full object-contain" onLoad={(e) => { const nh = e.currentTarget.naturalHeight; if (!nh) return; const r = e.currentTarget.naturalWidth / nh; if (i === 0) setRatio(Math.min(3.2, Math.max(1.6, r))); if (fxFits(slide, r)) setFxIds((a) => (a.includes(slide.id) ? a : [...a, slide.id])); }} onError={(e) => (e.currentTarget.style.display = "none")} />
             {hasText(slide) && <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent sm:bg-gradient-to-l sm:from-black/85 sm:via-black/40 sm:to-transparent" />}
-            {i === index && fxIds.includes(slide.id) && Math.abs(ratio - 2.1) < 0.12 && <BannerFx />}
+            {i === index && fxIds.includes(slide.id) && Math.abs(ratio - 1.778) < 0.1 && <BannerFx />}
             {slide.link_url && (/^https?:\/\//.test(slide.link_url) ? (
               <a href={slide.link_url} aria-label={slide.title} className="absolute inset-0 z-[25]" tabIndex={i === index ? 0 : -1} />
             ) : (
